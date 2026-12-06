@@ -1,0 +1,112 @@
+'use strict';
+const KEY = 'tabletalk.v1';
+const $ = id => document.getElementById(id);
+const escapeHTML = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => crypto.randomUUID();
+let state = {players: [], games: [], demo: false};
+let storageWarning = '';
+try {
+  const saved = JSON.parse(localStorage.getItem(KEY));
+  if (saved) {
+    if (!Array.isArray(saved.players) || !Array.isArray(saved.games) || !saved.players.every(p => typeof p.id === 'string' && typeof p.name === 'string') || !saved.games.every(g => typeof g.name === 'string' && typeof g.date === 'string' && Array.isArray(g.scores) && g.scores.length >= 2 && g.scores.every(s => saved.players.some(p => p.id === s.playerId) && Number.isFinite(s.score)))) throw Error('Invalid data');
+    state = saved;
+  }
+} catch { storageWarning = 'Saved data could not be read. Browser storage may be unavailable.'; }
+let view = 'overview', toastTimer;
+function toast(message) { $('toast').textContent = message; $('toast').classList.add('visible'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('visible'), 4000); }
+function save(next) {
+  try { localStorage.setItem(KEY, JSON.stringify(next)); }
+  catch { toast('Could not save. Browser storage is full or unavailable.'); return false; }
+  state = next; render(); return true;
+}
+function winners(game) {
+  const best = (game.scoring === 'low' ? Math.min : Math.max)(...game.scores.map(s => s.score));
+  return game.scores.filter(s => s.score === best).map(s => s.playerId);
+}
+function ranking() {
+  return state.players.map(p => {
+    const played = state.games.filter(g => g.scores.some(s => s.playerId === p.id));
+    const wins = played.filter(g => winners(g).includes(p.id)).length;
+    return {...p, played: played.length, wins, rate: played.length ? Math.round(wins / played.length * 100) : 0};
+  }).sort((a,b) => b.wins-a.wins || b.rate-a.rate || a.name.localeCompare(b.name));
+}
+function avatar(p) {
+  const colors = [['#e8eddc','#738352'],['#f3e8dc','#ac8e67'],['#e5eaf1','#7a8ca5'],['#eee5ed','#a185a0'],['#e1ece7','#6b8c7b']];
+  const c = colors[Math.max(0,state.players.findIndex(x => x.id === p.id)) % colors.length];
+  return `<span class="avatar" style="--bg:${c[0]};--ink:${c[1]}">${escapeHTML(p.name.trim().split(/\s+/).map(w => Array.from(w)[0]).slice(0,2).join('').toUpperCase())}</span>`;
+}
+function player(id) { return state.players.find(p => p.id === id); }
+function setView(next) { view = next; render(); }
+function render() {
+  const ranks = ranking();
+  document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  $('view-label').textContent = {overview:'Overview',history:'Game history',players:'Players'}[view];
+  $('title').innerHTML = {overview:'Every game counts<span>.</span>',history:'Nights worth remembering<span>.</span>',players:'Your kind of competition<span>.</span>'}[view];
+  $('subtitle').textContent = {overview:'The wins, the close calls, and the “one more round” nights.',history:'Every score, every victory, every friendly rematch.',players:'Good company is the most important part of the game.'}[view];
+  $('hero').hidden = view !== 'overview'; $('leaderboard-panel').hidden = view !== 'overview';
+  $('history-panel').hidden = view === 'players'; $('players-panel').hidden = view !== 'players';
+  $('all-history').hidden = view !== 'overview'; $('history-title').textContent = view === 'history' ? 'All games' : 'Recent games';
+  $('demo-banner').hidden = !state.demo;
+  const counts = new Map(); state.games.forEach(g => counts.set(g.name,(counts.get(g.name)||0)+1));
+  const favorite = [...counts].sort((a,b) => b[1]-a[1])[0];
+  const leader = ranks.find(p => p.wins > 0);
+  const leaders = leader ? ranks.filter(p => p.wins === leader.wins) : [];
+  $('stats').innerHTML = [
+    ['Games played',state.games.length,'Good times and counting','⚄'],
+    ['At the table',state.players.length,'Friends in the game room','♧'],
+    ['Current leader',leaders.length > 1 ? 'Tied at the top' : leader?.name || 'Up for grabs', leader ? `${leader.wins} ${leader.wins === 1 ? 'win' : 'wins'} · ${leaders.length > 1 ? leaders.length + ' players' : 'Bragging rights earned'}` : 'Your first win is waiting','♜'],
+    ['Table favorite',favorite?.[0] || 'Your next pick',favorite ? `${favorite[1]} ${favorite[1] === 1 ? 'time' : 'times'} on the table` : 'Find your next obsession','◇']
+  ].map(([label,value,detail,icon]) => `<div class="stat"><span class="stat-label">${label}</span><span class="stat-icon">${icon}</span><div class="stat-value" title="${escapeHTML(value)}">${escapeHTML(value)}</div><div class="stat-detail">${detail}</div></div>`).join('');
+  $('leaderboard').innerHTML = ranks.length ? `<table><thead><tr><th>Rank</th><th>Player</th><th>Played</th><th>Wins</th><th>Win rate</th></tr></thead><tbody>${ranks.map((p,i) => `<tr><td class="rank ${i===0 && p.wins ? 'first' : ''}">${i===0 && p.wins ? '♛' : String(i+1).padStart(2,'0')}</td><td><div class="player-name">${avatar(p)}${escapeHTML(p.name)}</div></td><td>${p.played}</td><td class="wins">${p.wins}</td><td><span class="bar"><i style="width:${p.rate}%"></i></span>${p.rate}%</td></tr>`).join('')}</tbody></table>` : `<div class="empty"><strong>Your table is waiting.</strong>Add your friends, then log your first game.<br><button class="button primary" id="empty-add">＋ Add your first player</button><button class="button secondary" id="load-demo">Explore a demo</button></div>`;
+  $('empty-add')?.addEventListener('click',openPlayer); $('load-demo')?.addEventListener('click',loadDemo);
+  const games = [...state.games].sort((a,b) => b.date.localeCompare(a.date) || b.createdAt-a.createdAt);
+  $('history').innerHTML = games.length ? (view === 'overview' ? games.slice(0,4) : games).map(g => {
+    const win = winners(g); const date = new Date(g.date + 'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
+    return `<div class="history-row"><div class="game-icon">⚄</div><div class="game-info"><strong>${escapeHTML(g.name)}</strong><p>${escapeHTML(date)} · ${g.scores.length} players · ${g.scoring === 'low' ? 'Lowest' : 'Highest'} score wins</p><p>${g.scores.map(s => `${escapeHTML(player(s.playerId).name)} ${s.score}`).join(' &nbsp;·&nbsp; ')}</p>${g.notes ? `<p class="note">${escapeHTML(g.notes)}</p>` : ''}</div><span class="winner">${win.length > 1 ? 'Shared win' : '♛ ' + escapeHTML(player(win[0]).name)}</span><button class="delete" data-delete="${escapeHTML(g.id)}" aria-label="Delete ${escapeHTML(g.name)} game" title="Delete game">×</button></div>`;
+  }).join('') : '<div class="empty"><strong>The first chapter is yours.</strong>Your game nights will appear here. Let’s get a round in.</div>';
+  document.querySelectorAll('[data-delete]').forEach(b => b.addEventListener('click',() => {
+    if (confirm('Delete this game? Its scores and wins will be removed.')) {
+      if(save({...state,games:state.games.filter(g => g.id !== b.dataset.delete)})) toast('Game removed.');
+    }
+  }));
+  $('players-list').innerHTML = ranks.length ? ranks.map(p => `<div class="player-card">${avatar(p)}<h3>${escapeHTML(p.name)}</h3><p>${p.played} played · ${p.wins} wins · ${p.rate}% win rate</p></div>`).join('') : '<div class="empty">Add a player to take the first seat.</div>';
+}
+function openPlayer() { $('player-form').reset(); $('player-error').textContent = ''; $('player-dialog').showModal(); }
+function localDate() { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`; }
+function openGame() {
+  if (state.players.length < 2) { toast('Add at least two players to log a game.'); openPlayer(); return; }
+  $('game-form').reset(); $('game-error').textContent = ''; $('game-date').value = localDate(); $('game-date').max = localDate();
+  $('suggestions').innerHTML = [...new Set(state.games.map(g => g.name))].map(n => `<option value="${escapeHTML(n)}"></option>`).join('');
+  $('score-rows').innerHTML = state.players.map((p,i) => `<div class="score-row"><label><input type="checkbox" data-player="${escapeHTML(p.id)}" aria-label="Include ${escapeHTML(p.name)}">${avatar(p)}${escapeHTML(p.name)}</label><input type="number" step="any" min="-1000000000" max="1000000000" aria-label="Score for ${escapeHTML(p.name)}" placeholder="Score" disabled></div>`).join('');
+  document.querySelectorAll('[data-player]').forEach(c => c.addEventListener('change',() => { const score = c.closest('.score-row').querySelector('[type=number]'); score.disabled = !c.checked; score.required = c.checked; if(c.checked) score.focus(); }));
+  $('game-dialog').showModal();
+}
+$('player-form').addEventListener('submit',e => {
+  e.preventDefault(); const name = $('player-name').value.trim();
+  if (!name) { $('player-error').textContent = 'Please enter a name.'; return; }
+  if(state.players.some(p => p.name.toLocaleLowerCase() === name.toLocaleLowerCase())) { $('player-error').textContent = 'That name is already at the table.'; return; }
+  if(save({...state,players:[...state.players,{id:uid(),name}]})) { $('player-dialog').close(); toast(`${name} has a seat at the table.`); }
+});
+$('game-form').addEventListener('submit',e => {
+  e.preventDefault(); const name = $('game-name').value.trim();
+  const scores = [...document.querySelectorAll('[data-player]:checked')].map(c => ({playerId:c.dataset.player,score:Number(c.closest('.score-row').querySelector('[type=number]').value)}));
+  if(!name || scores.length < 2 || scores.some(s => !Number.isFinite(s.score))) { $('game-error').textContent = 'Enter a game name and scores for at least two players.'; return; }
+  const date = $('game-date').value;
+  if(!date || date > localDate()) { $('game-error').textContent = 'Choose a date up to today.'; return; }
+  const game = {id:uid(),name,date,scoring:$('scoring').value,scores,notes:$('notes').value.trim(),createdAt:Date.now()};
+  if(save({...state,games:[...state.games,game]})) { $('game-dialog').close(); toast('Game saved. Bragging rights updated.'); }
+});
+function loadDemo() {
+  if(state.players.length || state.games.length) return;
+  const players = ['Alex','Jamie','Sam','Riley'].map(name => ({id:uid(),name}));
+  const samples = [['Catan',[10,8,7,6]],['Ticket to Ride',[92,118,103,97]],['Azul',[72,65,81,59]],['Catan',[8,7,10,9]],['Wingspan',[85,91,78,88]],['Azul',[89,72,81,68]]];
+  const games = samples.map(([name,values],i) => { const d = new Date(); d.setDate(d.getDate()-(samples.length-i)*3); return {id:uid(),name,date:`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,scoring:'high',scores:players.map((p,j) => ({playerId:p.id,score:values[j]})),notes:i===5 ? 'One more round turned into three.' : '',createdAt:i}; });
+  save({players,games,demo:true});
+}
+$('clear-demo').addEventListener('click',() => { if(confirm('Clear this demo room, including any players or games you added to it?')) { save({players:[],games:[],demo:false}); } });
+$('add-player').addEventListener('click',openPlayer);
+$('log-game').addEventListener('click',openGame); $('hero-log').addEventListener('click',openGame);
+$('all-history').addEventListener('click',() => setView('history'));
+document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click',() => setView(b.dataset.view)));
+document.querySelectorAll('.close').forEach(b => b.addEventListener('click',() => b.closest('dialog').close()));
+render(); if(storageWarning) toast(storageWarning);
