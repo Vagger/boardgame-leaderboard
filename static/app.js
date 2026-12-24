@@ -23,8 +23,9 @@ try {
   const saved = JSON.parse(localStorage.getItem(LEAGUES_KEY));
   if (saved !== null) {
     if (!Array.isArray(saved) || !saved.every(l => typeof l.id === 'string' && typeof l.name === 'string' && validLeagueDate(l.endDate) && (l.participants === undefined || (Array.isArray(l.participants) && l.participants.every(p => typeof p.id === 'string' && typeof p.name === 'string' && (p.sex === undefined || ['boy','girl'].includes(p.sex))))))) throw Error('Invalid leagues');
+    if (!saved.every(l => l.games === undefined || (Array.isArray(l.games) && l.games.every(g => validStoredLeagueGame(g, l.participants || []))))) throw Error('Invalid league games');
     let appearanceAdded = false;
-    leagues = saved.map(l => ({...l, participants:(l.participants || []).map(p => {
+    leagues = saved.map(l => ({...l, games:l.games || [], participants:(l.participants || []).map(p => {
       if (PASTEL_COLORS.includes(p.color) && HAIR_COLORS.includes(p.hairColor)) return p;
       appearanceAdded = true;
       return {...p, color:PASTEL_COLORS.includes(p.color) ? p.color : randomPastel(), hairColor:HAIR_COLORS.includes(p.hairColor) ? p.hairColor : randomHairColor()};
@@ -35,6 +36,15 @@ try {
     }
   }
 } catch { storageWarning = 'Saved leagues could not be read. Browser storage may be unavailable.'; }
+function validCustomPoints(points) {
+  return Number.isFinite(points) && points >= 0 && points <= 1000000 && Math.abs(points * 10000 - Math.round(points * 10000)) < 0.00001;
+}
+function validStoredLeagueGame(g, participants) {
+  const validScoring = g.source === 'custom'
+    ? validCustomPoints(g.points)
+    : (g.source === undefined || g.source === 'bgg') && typeof g.bggId === 'string' && /^\d+$/.test(g.bggId) && Number.isFinite(g.complexity) && g.complexity >= 1 && g.complexity <= 5;
+  return typeof g.id === 'string' && typeof g.name === 'string' && !!g.name.trim() && validScoring && validLeagueDate(g.date) && Array.isArray(g.participantIds) && g.participantIds.length >= 2 && new Set(g.participantIds).size === g.participantIds.length && g.participantIds.every(id => participants.some(p => p.id === id)) && g.participantIds.includes(g.winnerId);
+}
 function validLeagueDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value < '0001-01-01') return false;
   const date = new Date(value + 'T12:00:00Z');
@@ -44,7 +54,7 @@ function createLeague(name, endDate) {
   name = name.trim();
   if (!name || name.length > 80) return 'Enter a league name of up to 80 characters.';
   if (!validLeagueDate(endDate) || endDate < localDate()) return 'Choose an end date of today or later.';
-  const next = [...leagues, {id:uid(), name, endDate, participants:[], createdAt:Date.now()}];
+  const next = [...leagues, {id:uid(), name, endDate, participants:[], games:[], createdAt:Date.now()}];
   try { localStorage.setItem(LEAGUES_KEY, JSON.stringify(next)); }
   catch { return 'Could not save the league. Browser storage is full or unavailable.'; }
   leagues = next;
@@ -135,7 +145,7 @@ function render() {
   }
   document.querySelectorAll('[data-participant-sex]').forEach(s => s.addEventListener('change', () => setParticipantSex(activeLeagueId, s.dataset.participantSex, s.value)));
   $('add-player').hidden = !!league;
-  $('log-game').hidden = !!league;
+  $('log-game').hidden = !!league && league.endDate < localDate();
   $('stats').hidden = !!league;
   $('leagues-panel').hidden = view !== 'overview';
   $('leagues-list').innerHTML = leagues.length ? leagues.map(l => {
@@ -174,11 +184,13 @@ function render() {
       if(save({...state,games:state.games.filter(g => g.id !== b.dataset.delete)})) toast('Game removed.');
     }
   }));
+  if (typeof renderLeagueResults === 'function') renderLeagueResults();
   $('players-list').innerHTML = ranks.length ? ranks.map(p => `<div class="player-card">${avatar(p)}<h3>${escapeHTML(p.name)}</h3><p>${p.played} played · ${p.wins} wins · ${p.rate}% win rate</p></div>`).join('') : '<div class="empty">Add a player to take the first seat.</div>';
 }
 function openPlayer() { $('player-form').reset(); $('player-error').textContent = ''; $('player-dialog').showModal(); }
 function localDate() { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`; }
 function openGame() {
+  if (view === 'league') { openLeagueGame(); return; }
   if (state.players.length < 2) { toast('Add at least two players to log a game.'); openPlayer(); return; }
   $('game-form').reset(); $('game-error').textContent = ''; $('game-date').value = localDate(); $('game-date').max = localDate();
   $('suggestions').innerHTML = [...new Set(state.games.map(g => g.name))].map(n => `<option value="${escapeHTML(n)}"></option>`).join('');

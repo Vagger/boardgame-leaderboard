@@ -21,7 +21,7 @@ class ServerTest(unittest.TestCase):
                         raise
                     time.sleep(.05)
             self.assertIn(b'TableTalk', response.read())
-            for asset, content_type in [('app.js', 'javascript'), ('style.css', 'text/css'), ('avatars/boy-90s.png', 'image/png'), ('avatars/girl-90s.png', 'image/png'), ('avatars/boy-90s-hair.png', 'image/png'), ('avatars/girl-90s-hair.png', 'image/png')]:
+            for asset, content_type in [('app.js', 'javascript'), ('theme.js', 'javascript'), ('league-games.js', 'javascript'), ('style.css', 'text/css'), ('avatars/boy-90s.png', 'image/png'), ('avatars/girl-90s.png', 'image/png'), ('avatars/boy-90s-hair.png', 'image/png'), ('avatars/girl-90s-hair.png', 'image/png')]:
                 with urlopen('http://localhost:18743/' + asset) as result:
                     self.assertEqual(result.status, 200)
                     self.assertIn(content_type, result.headers['Content-Type'])

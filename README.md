@@ -14,7 +14,7 @@ Open http://localhost:8000. Use `python3 main.py --port 8080` for a different po
 
 ## Leagues
 
-On Overview, choose **Create league**, enter a name and an end date, then save. Leagues survive refresh in this browser. The end date includes the entire selected day in local time; past leagues display as ended. Click a league card to open its dedicated page and add named participants, choosing boy or girl to assign a default 90s cartoon avatar. You can change this choice on their participant card. Each participant receives a random pastel color and hair color (brown, blond, ginger, or black) that stay saved across refreshes, including existing participants. Participants without a boy/girl choice keep their initials until a choice is made. Names must be unique within a league; the same name can join different leagues. Ended leagues remain viewable, but cannot accept new participants. Game assignment and final awards will be added in subsequent steps. Existing room players and games are unchanged.
+On Overview, choose **Create league**, enter a name and an end date, then save. Leagues survive refresh in this browser. The end date includes the entire selected day in local time; past leagues display as ended. Click a league card to open its dedicated page and add named participants, choosing boy or girl to assign a default 90s cartoon avatar. You can change this choice on their participant card. Each participant receives a random pastel color and hair color (brown, blond, ginger, or black) that stay saved across refreshes, including existing participants. Participants without a boy/girl choice keep their initials until a choice is made. Names must be unique within a league; the same name can join different leagues. Ended leagues remain viewable, but cannot accept new participants. League games use BoardGameGeek complexity scoring or manually entered custom points. Final league awards will be added in a subsequent step. Existing room players and games are unchanged.
 
 ## First round
 
@@ -33,3 +33,29 @@ node --check static/app.js
 node --test tests/scoring.test.cjs
 python3 -m unittest discover -s tests
 ```
+
+## BoardGameGeek league games
+
+1. Register an application at https://boardgamegeek.com/using_the_xml_api and wait for approval.
+2. Copy `.env.example` to `.env` if the local file does not already exist. Set `BGG_API_TOKEN=your_approved_token` in `.env`. This file is ignored by git and is outside the served static directory. You can also set the `BGG_API_TOKEN` environment variable.
+3. Run `python3 main.py`, open a league, add at least two participants, and choose **Log a game**.
+4. Search BGG, inspect matching games (description, year, player count, play time, complexity), and choose **This is our game**. More results are available with pagination.
+5. Select everyone who played, choose the winner from those participants, and save. Only the winner earns the BGG complexity rating in points; everyone’s participation is saved. Games without a complexity rating cannot be logged for points.
+
+Search requests go through the Python server to BGG's XML API2, including a fresh details lookup for each search. Search never substitutes mock or offline BGG results; **Add custom game** is available separately for manual logging. The token is never sent to the browser. Requests are spaced to avoid flooding BGG; rate limits, queued responses, unavailable service, and missing or rejected tokens show actionable messages. Token changes in `.env` are picked up on the next request.
+
+League game history stores BGG's ID, title, and the exact complexity value at logging time, plus the played date, winner and all participants. Later rating changes do not change previously awarded points. Dates must be within the league's lifetime and no later than today. After the end date, no new logs are accepted, even for past dates. Equal point totals share a displayed rank. Browser-local storage still applies; this is not a shared server database.
+
+League end dates use this device’s local date and clock. This local starter app does not enforce dates or standings against deliberate browser storage edits.
+
+Run API adapter and server tests with `python3 -m unittest discover -s tests`. Adapter tests use explicit XML fixtures; a real BGG lookup requires an approved token.
+
+## Custom league games (no API token needed)
+
+Open a league, choose **Log a game → Add custom game**, enter its name and the points for the winner, and continue to the result form. Select everyone who played and choose the winner. Points can be 0–1,000,000 with up to four decimal places. Only the winner earns those points. All selected participants have their participation recorded.
+
+Custom games are labeled **Custom game · Manual points** in league history and have no BGG link or complexity rating. They count alongside BGG games in standings. Both paths use the same league date limits and browser-local storage. Existing BGG logs retain their scoring and remain readable.
+
+## Appearance
+
+Use the **Dark mode** switch in the header to change between light and dark themes. The app follows your system appearance until you choose a mode, then remembers your selection in this browser. Participant pastel colors remain the same in both themes.

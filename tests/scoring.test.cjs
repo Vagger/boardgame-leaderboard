@@ -7,10 +7,11 @@ function app(initialStorage = {}) {
   const elements = new Map();
   const storage = new Map(Object.entries(initialStorage));
   const context = vm.createContext({crypto, console, setTimeout, clearTimeout,
-    document: {getElementById(id) { if(!elements.has(id)) elements.set(id, {addEventListener(){},classList:{add(){},remove(){},toggle(){}}}); return elements.get(id); }, querySelectorAll(){return [];}},
+    document: {getElementById(id) { if(!elements.has(id)) elements.set(id, {setAttribute(){},addEventListener(){},classList:{add(){},remove(){},toggle(){}}}); return elements.get(id); }, querySelectorAll(){return [];}},
     localStorage: {getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},
   });
   vm.runInContext(fs.readFileSync('static/app.js','utf8'),context);
+  vm.runInContext(fs.readFileSync('static/league-games.js','utf8'),context);
   return source => vm.runInContext(source,context);
 }
 test('highest and lowest scores award all tied winners', () => {
@@ -114,4 +115,77 @@ test('hair colors persist across reloads and avatar changes, including migrated 
   assert.equal(migrated(`HAIR_COLORS.includes(leagues[0].participants[0].hairColor)`), true);
   assert.equal(migrated(`leagues[0].participants[0].color`), '#f6d7df');
   assert.equal(migrated(`JSON.parse(localStorage.getItem(LEAGUES_KEY))[0].participants[0].hairColor === leagues[0].participants[0].hairColor`), true);
+});
+
+function leagueGameSetup() {
+  const run = app();
+  run(`createLeague('League','9999-12-31'); createLeague('Other','9999-12-31'); addParticipant(leagues[0].id,'Alex','boy'); addParticipant(leagues[0].id,'Sam','girl'); addParticipant(leagues[0].id,'Riley','girl');`);
+  run(`const fixtureGame = {bggId:'13',name:'Catan',complexity:2.3217}; const fixtureIds = leagues[0].participants.slice(0,2).map(p=>p.id);`);
+  return run;
+}
+test('league games award only the winner complexity points and preserve participation on reload', () => {
+  const run = leagueGameSetup();
+  assert.equal(run(`recordLeagueGame(leagues[0].id,fixtureGame,fixtureIds,fixtureIds[1],localDate())`), '');
+  assert.equal(run(`recordLeagueGame(leagues[0].id,{...fixtureGame,complexity:1.2345},fixtureIds,fixtureIds[1],localDate())`), '');
+  assert.equal(run(`JSON.stringify(leagueRanking(leagues[0]).map(p=>[p.name,p.played,p.wins,p.points]))`), '[["Sam",2,2,3.5562],["Alex",2,0,0],["Riley",0,0,0]]');
+  assert.equal(run(`leagues[1].games.length`), 0);
+  const saved = run(`localStorage.getItem(LEAGUES_KEY)`);
+  const reloaded = app({'tabletalk.leagues.v1':saved});
+  assert.equal(reloaded(`leagueRanking(leagues[0])[0].points`), 3.5562);
+  assert.equal(reloaded(`leagues[0].games[0].complexity`), 2.3217);
+});
+test('league game validation rejects unknown players, unrated games, invalid winners and dates', () => {
+  const run = leagueGameSetup();
+  for (const source of [
+    `recordLeagueGame(leagues[0].id,fixtureGame,fixtureIds,'unknown',localDate())`,
+    `recordLeagueGame(leagues[0].id,fixtureGame,[fixtureIds[0],'outside'],fixtureIds[0],localDate())`,
+    `recordLeagueGame(leagues[0].id,fixtureGame,[fixtureIds[0],fixtureIds[0]],fixtureIds[0],localDate())`,
+    `recordLeagueGame(leagues[0].id,{...fixtureGame,complexity:null},fixtureIds,fixtureIds[0],localDate())`,
+    `recordLeagueGame(leagues[0].id,fixtureGame,fixtureIds,fixtureIds[0],'2000-01-01')`,
+    `recordLeagueGame(leagues[0].id,fixtureGame,fixtureIds,fixtureIds[0],'9999-12-31')`
+  ]) assert.notEqual(run(source), '');
+  assert.equal(run(`leagues[0].games.length`), 0);
+  run(`leagues[0].endDate='2000-01-01'`);
+  assert.match(run(`recordLeagueGame(leagues[0].id,fixtureGame,fixtureIds,fixtureIds[0],localDate())`), /ended/);
+});
+test('failed game storage does not award points; BGG descriptions are escaped', () => {
+  const run = leagueGameSetup();
+  run(`localStorage.setItem=()=>{throw Error('Full')}`);
+  assert.match(run(`recordLeagueGame(leagues[0].id,fixtureGame,fixtureIds,fixtureIds[0],localDate())`), /Could not save/);
+  assert.equal(run(`leagueRanking(leagues[0])[0].points`), 0);
+  assert.match(run(`bggCard({...fixtureGame,description:'<script>bad()</script>'})`), /&lt;script&gt;/);
+});
+test('custom and BGG games share standings and survive reload without inventing BGG metadata', () => {
+  const run = leagueGameSetup();
+  assert.equal(run(`recordLeagueGame(leagues[0].id,{source:'custom',name:'  House Rules  ',points:7.5},fixtureIds,fixtureIds[1],localDate())`), '');
+  assert.equal(run(`recordLeagueGame(leagues[0].id,fixtureGame,fixtureIds,fixtureIds[1],localDate())`), '');
+  assert.equal(run(`leagueRanking(leagues[0])[0].points`), 9.8217);
+  assert.equal(run(`leagues[0].games[0].name`), 'House Rules');
+  assert.equal(run(`'bggId' in leagues[0].games[0] || 'complexity' in leagues[0].games[0]`), false);
+  const restored = app({'tabletalk.leagues.v1':run(`localStorage.getItem(LEAGUES_KEY)`)});
+  assert.equal(restored(`leagueRanking(leagues[0])[0].points`), 9.8217);
+  restored(`openLeaguePage(leagues[0].id)`);
+  assert.match(restored(`document.getElementById('league-games').innerHTML`), /Custom game · Manual points/);
+  assert.doesNotMatch(restored(`document.getElementById('league-games').innerHTML`), /boardgame\/undefined/);
+});
+test('custom points support zero and four decimals and reject invalid amounts', () => {
+  const run = leagueGameSetup();
+  for (const points of ['-1','NaN','Infinity','1000001','1.12345',"'2'"])
+    assert.notEqual(run(`recordLeagueGame(leagues[0].id,{source:'custom',name:'House Rules',points:${points}},fixtureIds,fixtureIds[0],localDate())`), '');
+  assert.equal(run(`recordLeagueGame(leagues[0].id,{source:'custom',name:'House Rules',points:0},fixtureIds,fixtureIds[0],localDate())`), '');
+  assert.equal(run(`recordLeagueGame(leagues[0].id,{source:'custom',name:'House Rules',points:8.7654},fixtureIds,fixtureIds[0],localDate())`), '');
+  assert.equal(run(`leagueRanking(leagues[0]).find(p=>p.id===fixtureIds[0]).points`), 8.7654);
+  assert.equal(run(`leagueRanking(leagues[0]).find(p=>p.id===fixtureIds[1]).played`), 2);
+  run(`leagues[0].endDate='2000-01-01'`);
+  assert.match(run(`recordLeagueGame(leagues[0].id,{source:'custom',name:'No more games',points:1},fixtureIds,fixtureIds[0],localDate())`), /ended/);
+});
+test('custom game source switches clear the previous game selection', () => {
+  const run = leagueGameSetup();
+  run(`selectedBggGame={source:'bgg',...fixtureGame}; chooseGameSource('custom')`);
+  assert.equal(run(`selectedBggGame`), null);
+  assert.equal(run(`document.getElementById('custom-game-step').hidden`), false);
+  assert.equal(run(`document.getElementById('bgg-search-step').hidden`), true);
+  run(`selectedBggGame={source:'custom',name:'Manual',points:2}; chooseGameSource('bgg')`);
+  assert.equal(run(`selectedBggGame`), null);
+  assert.equal(run(`document.getElementById('custom-game-step').hidden`), true);
 });
