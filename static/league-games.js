@@ -1,7 +1,9 @@
 'use strict';
+// Enable only when a BGG backend is available (see README).
+const BGG_SEARCH_ENABLED = false;
 const formatPoints = value => Number(value).toLocaleString(undefined, {maximumFractionDigits:4});
 const gamePoints = game => game.source === 'custom' ? game.points : game.complexity;
-let gameSource = 'bgg';
+let gameSource = BGG_SEARCH_ENABLED ? 'bgg' : 'custom';
 let loggingLeagueId = null;
 let selectedBggGame = null;
 let searchResults = [];
@@ -29,7 +31,7 @@ function renderLeagueResults() {
   }).join('')}</tbody></table></div>` : '<div class="empty">Add participants to start the standings.</div>';
   const games = [...(league.games || [])].sort((a,b) => b.date.localeCompare(a.date) || b.createdAt-a.createdAt);
   const name = id => escapeHTML(league.participants.find(p => p.id === id)?.name || 'Unknown participant');
-  $('league-games').innerHTML = games.length ? games.map(g => `<article class="history-row"><div class="game-info"><strong>${g.source === 'custom' ? escapeHTML(g.name) : `<a href="https://boardgamegeek.com/boardgame/${escapeHTML(g.bggId)}" target="_blank" rel="noopener noreferrer">${escapeHTML(g.name)}</a>`}</strong><p>${escapeHTML(new Date(g.date + 'T12:00:00').toLocaleDateString())} · ${g.participantIds.length} players · ${g.source === 'custom' ? 'Custom game · Manual points' : `Complexity ${formatPoints(g.complexity)} / 5`}</p><p>Winner: ${name(g.winnerId)} · Other players: ${g.participantIds.filter(id => id !== g.winnerId).map(name).join(', ')}</p></div><span class="winner">${name(g.winnerId)}<br>+${formatPoints(gamePoints(g))} points</span></article>`).join('') : '<div class="empty"><strong>Your first league game is waiting.</strong>Use Log a game to search BoardGameGeek or add a custom game.</div>';
+  $('league-games').innerHTML = games.length ? games.map(g => `<article class="history-row"><div class="game-info"><strong>${g.source === 'custom' ? escapeHTML(g.name) : `<a href="https://boardgamegeek.com/boardgame/${escapeHTML(g.bggId)}" target="_blank" rel="noopener noreferrer">${escapeHTML(g.name)}</a>`}</strong><p>${escapeHTML(new Date(g.date + 'T12:00:00').toLocaleDateString())} · ${g.participantIds.length} players · ${g.source === 'custom' ? 'Custom game · Manual points' : `Complexity ${formatPoints(g.complexity)} / 5`}</p><p>Winner: ${name(g.winnerId)} · Other players: ${g.participantIds.filter(id => id !== g.winnerId).map(name).join(', ')}</p></div><span class="winner">${name(g.winnerId)}<br>+${formatPoints(gamePoints(g))} points</span></article>`).join('') : '<div class="empty"><strong>Your first league game is waiting.</strong>Use Log a game to add a game and enter points for the winner.</div>';
 }
 function openLeagueGame() {
   const league = activeLeague();
@@ -41,7 +43,7 @@ function openLeagueGame() {
   $('logging-league-name').textContent = league.name;
   $('bgg-search-form').reset(); $('custom-game-form').reset(); $('league-result-form').reset();
   $('custom-game-error').textContent = '';
-  gameSource = 'bgg';
+  gameSource = BGG_SEARCH_ENABLED ? 'bgg' : 'custom';
   $('bgg-results').innerHTML = '';
   $('bgg-search-status').textContent = 'Search for a game, then confirm the matching edition and complexity rating.';
   $('bgg-search-submit').disabled = false;
@@ -51,7 +53,8 @@ function openLeagueGame() {
 }
 function showSearchStep() {
   selectedBggGame = null;
-  $('game-source-options').hidden = false;
+  if (!BGG_SEARCH_ENABLED) gameSource = 'custom';
+  $('game-source-options').hidden = !BGG_SEARCH_ENABLED;
   $('bgg-search-step').hidden = gameSource !== 'bgg';
   $('custom-game-step').hidden = gameSource !== 'custom';
   $('league-result-step').hidden = true;
@@ -64,6 +67,7 @@ function bggCard(game, selectable = true) {
   return `<article class="bgg-card">${game.thumbnail ? `<img src="${escapeHTML(game.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="bgg-placeholder" aria-hidden="true">⚄</span>'}<div class="bgg-card-body"><h3>${escapeHTML(game.name)} ${game.year ? `<small>(${escapeHTML(game.year)})</small>` : ''}</h3><p class="bgg-meta">${escapeHTML(game.minPlayers || '?')}–${escapeHTML(game.maxPlayers || '?')} players · ${escapeHTML(game.playingTime || '?')} min</p><span class="complexity-badge">${rated ? `Complexity ${formatPoints(game.complexity)} / 5 · ${formatPoints(game.complexity)} points for a win` : 'No complexity rating yet — cannot score this game'}</span><p>${escapeHTML(game.description || 'No description available.')}</p><div class="bgg-card-actions"><a href="https://boardgamegeek.com/boardgame/${escapeHTML(game.bggId)}" target="_blank" rel="noopener noreferrer">View on BoardGameGeek ↗</a>${selectable ? `<button type="button" class="button primary" data-bgg-id="${escapeHTML(game.bggId)}" ${rated ? '' : 'disabled'}>This is our game →</button>` : ''}</div></div></article>`;
 }
 async function searchBgg(query, page = 0) {
+  if (!BGG_SEARCH_ENABLED) return;
   searchController?.abort();
   const request = ++searchRequest;
   searchController = new AbortController();
@@ -91,6 +95,7 @@ async function searchBgg(query, page = 0) {
   }
 }
 function confirmBggGame(id) {
+  if (!BGG_SEARCH_ENABLED) return;
   const game = searchResults.find(g => g.bggId === id);
   const league = leagues.find(l => l.id === loggingLeagueId);
   if (!game || !league || !Number.isFinite(game.complexity) || game.complexity < 1 || game.complexity > 5) return;
@@ -148,7 +153,7 @@ function recordLeagueGame(leagueId, game, participantIds, winnerId, date) {
 function chooseGameSource(source) {
   searchController?.abort(); searchRequest++;
   $('bgg-search-submit').disabled = false;
-  gameSource = source;
+  gameSource = source === 'bgg' && !BGG_SEARCH_ENABLED ? 'custom' : source;
   showSearchStep();
 }
 $('choose-bgg').addEventListener('click', () => chooseGameSource('bgg'));

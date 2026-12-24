@@ -187,5 +187,14 @@ test('custom game source switches clear the previous game selection', () => {
   assert.equal(run(`document.getElementById('bgg-search-step').hidden`), true);
   run(`selectedBggGame={source:'custom',name:'Manual',points:2}; chooseGameSource('bgg')`);
   assert.equal(run(`selectedBggGame`), null);
-  assert.equal(run(`document.getElementById('custom-game-step').hidden`), true);
+  assert.equal(run(`document.getElementById('custom-game-step').hidden`), false);
+  assert.equal(run(`gameSource`), 'custom');
+  assert.equal(run(`document.getElementById('game-source-options').hidden`), true);
+});
+
+test('disabled BGG search never requests the backend', async () => {
+  const run = app();
+  run(`globalThis.fetch = () => { throw Error('Unexpected backend request'); }`);
+  await run(`searchBgg('Catan')`);
+  assert.equal(run(`gameSource`), 'custom');
 });

@@ -14,7 +14,7 @@ Open http://localhost:8000. Use `python3 main.py --port 8080` for a different po
 
 ## Leagues
 
-On Overview, choose **Create league**, enter a name and an end date, then save. Leagues survive refresh in this browser. The end date includes the entire selected day in local time; past leagues display as ended. Click a league card to open its dedicated page and add named participants, choosing boy or girl to assign a default 90s cartoon avatar. You can change this choice on their participant card. Each participant receives a random pastel color and hair color (brown, blond, ginger, or black) that stay saved across refreshes, including existing participants. Participants without a boy/girl choice keep their initials until a choice is made. Names must be unique within a league; the same name can join different leagues. Ended leagues remain viewable, but cannot accept new participants. League games use BoardGameGeek complexity scoring or manually entered custom points. Final league awards will be added in a subsequent step. Existing room players and games are unchanged.
+On Overview, choose **Create league**, enter a name and an end date, then save. Leagues survive refresh in this browser. The end date includes the entire selected day in local time; past leagues display as ended. Click a league card to open its dedicated page and add named participants, choosing boy or girl to assign a default 90s cartoon avatar. You can change this choice on their participant card. Each participant receives a random pastel color and hair color (brown, blond, ginger, or black) that stay saved across refreshes, including existing participants. Participants without a boy/girl choice keep their initials until a choice is made. Names must be unique within a league; the same name can join different leagues. Ended leagues remain viewable, but cannot accept new participants. League games currently use manually entered points. BoardGameGeek search is disabled by default; its integration is retained for future use. Final league awards will be added in a subsequent step. Existing room players and games are unchanged.
 
 ## First round
 
@@ -34,7 +34,11 @@ node --test tests/scoring.test.cjs
 python3 -m unittest discover -s tests
 ```
 
-## BoardGameGeek league games
+## BoardGameGeek league games (currently disabled)
+
+BGG search is disabled by `BGG_SEARCH_ENABLED = false` in `static/league-games.js`. Logging a league game opens manual name and points entry directly. Existing BGG results remain readable and count toward standings.
+
+To re-enable search, set `BGG_SEARCH_ENABLED` to `true` and serve the app with the Python backend configured below. GitHub Pages only hosts the static frontend and cannot run this backend. To enable BGG on a Pages deployment later, host the API separately, update the search URL in `static/league-games.js`, and configure that API to allow requests from your site. Keep the API token on the server; never put it in static files.
 
 1. Register an application at https://boardgamegeek.com/using_the_xml_api and wait for approval.
 2. Copy `.env.example` to `.env` if the local file does not already exist. Set `BGG_API_TOKEN=your_approved_token` in `.env`. This file is ignored by git and is outside the served static directory. You can also set the `BGG_API_TOKEN` environment variable.
@@ -52,7 +56,7 @@ Run API adapter and server tests with `python3 -m unittest discover -s tests`. A
 
 ## Custom league games (no API token needed)
 
-Open a league, choose **Log a game → Add custom game**, enter its name and the points for the winner, and continue to the result form. Select everyone who played and choose the winner. Points can be 0–1,000,000 with up to four decimal places. Only the winner earns those points. All selected participants have their participation recorded.
+Open a league, choose **Log a game**, enter its name and the points for the winner, and continue to the result form. Select everyone who played and choose the winner. Points can be 0–1,000,000 with up to four decimal places. Only the winner earns those points. All selected participants have their participation recorded.
 
 Custom games are labeled **Custom game · Manual points** in league history and have no BGG link or complexity rating. They count alongside BGG games in standings. Both paths use the same league date limits and browser-local storage. Existing BGG logs retain their scoring and remain readable.
 
