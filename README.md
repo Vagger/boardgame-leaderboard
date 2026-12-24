@@ -29,16 +29,16 @@ Results are saved in this browser's local storage for this address. They survive
 ## Check
 
 ```sh
-node --check static/app.js
+node --check docs/app.js
 node --test tests/scoring.test.cjs
 python3 -m unittest discover -s tests
 ```
 
 ## BoardGameGeek league games (currently disabled)
 
-BGG search is disabled by `BGG_SEARCH_ENABLED = false` in `static/league-games.js`. Logging a league game opens manual name and points entry directly. Existing BGG results remain readable and count toward standings.
+BGG search is disabled by `BGG_SEARCH_ENABLED = false` in `docs/league-games.js`. Logging a league game opens manual name and points entry directly. Existing BGG results remain readable and count toward standings.
 
-To re-enable search, set `BGG_SEARCH_ENABLED` to `true` and serve the app with the Python backend configured below. GitHub Pages only hosts the static frontend and cannot run this backend. To enable BGG on a Pages deployment later, host the API separately, update the search URL in `static/league-games.js`, and configure that API to allow requests from your site. Keep the API token on the server; never put it in static files.
+To re-enable search, set `BGG_SEARCH_ENABLED` to `true` and serve the app with the Python backend configured below. GitHub Pages only hosts the static frontend and cannot run this backend. To enable BGG on a Pages deployment later, host the API separately, update the search URL in `docs/league-games.js`, and configure that API to allow requests from your site. Keep the API token on the server; never put it in static files.
 
 1. Register an application at https://boardgamegeek.com/using_the_xml_api and wait for approval.
 2. Copy `.env.example` to `.env` if the local file does not already exist. Set `BGG_API_TOKEN=your_approved_token` in `.env`. This file is ignored by git and is outside the served static directory. You can also set the `BGG_API_TOKEN` environment variable.

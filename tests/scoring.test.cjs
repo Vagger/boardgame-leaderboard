@@ -10,8 +10,8 @@ function app(initialStorage = {}) {
     document: {getElementById(id) { if(!elements.has(id)) elements.set(id, {setAttribute(){},addEventListener(){},classList:{add(){},remove(){},toggle(){}}}); return elements.get(id); }, querySelectorAll(){return [];}},
     localStorage: {getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},
   });
-  vm.runInContext(fs.readFileSync('static/app.js','utf8'),context);
-  vm.runInContext(fs.readFileSync('static/league-games.js','utf8'),context);
+  vm.runInContext(fs.readFileSync('docs/app.js','utf8'),context);
+  vm.runInContext(fs.readFileSync('docs/league-games.js','utf8'),context);
   return source => vm.runInContext(source,context);
 }
 test('highest and lowest scores award all tied winners', () => {
