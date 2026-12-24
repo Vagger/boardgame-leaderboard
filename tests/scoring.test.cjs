@@ -3,9 +3,9 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
-function app() {
+function app(initialStorage = {}) {
   const elements = new Map();
-  const storage = new Map();
+  const storage = new Map(Object.entries(initialStorage));
   const context = vm.createContext({crypto, console, setTimeout, clearTimeout,
     document: {getElementById(id) { if(!elements.has(id)) elements.set(id, {addEventListener(){},classList:{add(){},remove(){},toggle(){}}}); return elements.get(id); }, querySelectorAll(){return [];}},
     localStorage: {getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},
@@ -48,11 +48,11 @@ test('failed storage leaves leagues unchanged and reports the failure', () => {
 test('league participants are isolated, persisted, and unique within each league', () => {
   const run = app();
   run(`createLeague('One', '9999-12-31'); createLeague('Two', '9999-12-31')`);
-  assert.equal(run(`addParticipant(leagues[0].id, '  Alex Smith  ')`), '');
+  assert.equal(run(`addParticipant(leagues[0].id, '  Alex Smith  ', 'boy')`), '');
   assert.equal(run(`leagues[0].participants[0].name`), 'Alex Smith');
   assert.equal(run(`leagues[1].participants.length`), 0);
-  assert.notEqual(run(`addParticipant(leagues[0].id, 'alex smith')`), '');
-  assert.equal(run(`addParticipant(leagues[1].id, 'Alex Smith')`), '');
+  assert.notEqual(run(`addParticipant(leagues[0].id, 'alex smith', 'boy')`), '');
+  assert.equal(run(`addParticipant(leagues[1].id, 'Alex Smith', 'boy')`), '');
   assert.equal(run(`JSON.parse(localStorage.getItem(LEAGUES_KEY))[1].participants[0].name`), 'Alex Smith');
   assert.equal(run(`state.players.length`), 0);
   run(`openLeaguePage(leagues[0].id)`);
@@ -63,10 +63,55 @@ test('league participants are isolated, persisted, and unique within each league
 test('ended leagues and unavailable storage reject participant changes', () => {
   const run = app();
   run(`createLeague('One', '9999-12-31')`);
-  assert.notEqual(run(`addParticipant(leagues[0].id, ' ')`), '');
+  assert.notEqual(run(`addParticipant(leagues[0].id, ' ', 'boy')`), '');
   run(`leagues[0].endDate = '2000-01-01'`);
-  assert.match(run(`addParticipant(leagues[0].id, 'Alex')`), /ended/);
+  assert.match(run(`addParticipant(leagues[0].id, 'Alex', 'boy')`), /ended/);
   run(`leagues[0].endDate = '9999-12-31'; localStorage.setItem = () => { throw Error('Full'); }`);
-  assert.match(run(`addParticipant(leagues[0].id, 'Alex')`), /Could not save/);
+  assert.match(run(`addParticipant(leagues[0].id, 'Alex', 'boy')`), /Could not save/);
   assert.equal(run(`leagues[0].participants.length`), 0);
+});
+
+test('participant sex is required, saved, and determines the default avatar', () => {
+  const run = app();
+  run(`createLeague('One', '9999-12-31')`);
+  assert.match(run(`addParticipant(leagues[0].id, 'Alex')`), /Choose boy or girl/);
+  assert.equal(run(`addParticipant(leagues[0].id, 'Alex', 'girl')`), '');
+  assert.equal(run(`JSON.parse(localStorage.getItem(LEAGUES_KEY))[0].participants[0].sex`), 'girl');
+  assert.match(run(`avatar(leagues[0].participants[0])`), /Girl avatar/);
+  run(`setParticipantSex(leagues[0].id, leagues[0].participants[0].id, 'boy')`);
+  assert.match(run(`avatar(leagues[0].participants[0])`), /Boy avatar/);
+  assert.equal(run(`JSON.parse(localStorage.getItem(LEAGUES_KEY))[0].participants[0].sex`), 'boy');
+  assert.match(run(`avatar({id:'legacy',name:'Alex Smith'})`), /AS/);
+});
+
+test('pastel colors stay saved when avatars change and existing participants get migrated', () => {
+  const run = app();
+  run(`createLeague('One','9999-12-31'); addParticipant(leagues[0].id,'Alex','girl')`);
+  const color = run(`leagues[0].participants[0].color`);
+  assert.equal(run(`PASTEL_COLORS.includes(leagues[0].participants[0].color)`), true);
+  run(`setParticipantSex(leagues[0].id,leagues[0].participants[0].id,'boy')`);
+  assert.equal(run(`leagues[0].participants[0].color`), color);
+  assert.match(run(`avatar(leagues[0].participants[0])`), /avatars\/boy-90s-hair.png/);
+  const saved = run(`localStorage.getItem(LEAGUES_KEY)`);
+  assert.equal(app({'tabletalk.leagues.v1':saved})(`leagues[0].participants[0].color`), color);
+  const legacy = JSON.stringify([{id:'l',name:'Legacy',endDate:'9999-12-31',participants:[{id:'p',name:'Sam',sex:'girl'}]}]);
+  const migrated = app({'tabletalk.leagues.v1':legacy});
+  assert.equal(migrated(`PASTEL_COLORS.includes(leagues[0].participants[0].color)`), true);
+  assert.equal(migrated(`JSON.parse(localStorage.getItem(LEAGUES_KEY))[0].participants[0].color === leagues[0].participants[0].color`), true);
+});
+
+test('hair colors persist across reloads and avatar changes, including migrated participants', () => {
+  const run = app();
+  run(`createLeague('One','9999-12-31'); addParticipant(leagues[0].id,'Alex','girl')`);
+  const hair = run(`leagues[0].participants[0].hairColor`);
+  assert.equal(run(`HAIR_COLORS.includes(leagues[0].participants[0].hairColor)`), true);
+  run(`setParticipantSex(leagues[0].id,leagues[0].participants[0].id,'boy')`);
+  assert.equal(run(`leagues[0].participants[0].hairColor`), hair);
+  const saved = run(`localStorage.getItem(LEAGUES_KEY)`);
+  assert.equal(app({'tabletalk.leagues.v1':saved})(`leagues[0].participants[0].hairColor`), hair);
+  const legacy = JSON.stringify([{id:'l',name:'Old',endDate:'9999-12-31',participants:[{id:'p',name:'Sam',sex:'girl',color:'#f6d7df'}]}]);
+  const migrated = app({'tabletalk.leagues.v1':legacy});
+  assert.equal(migrated(`HAIR_COLORS.includes(leagues[0].participants[0].hairColor)`), true);
+  assert.equal(migrated(`leagues[0].participants[0].color`), '#f6d7df');
+  assert.equal(migrated(`JSON.parse(localStorage.getItem(LEAGUES_KEY))[0].participants[0].hairColor === leagues[0].participants[0].hairColor`), true);
 });

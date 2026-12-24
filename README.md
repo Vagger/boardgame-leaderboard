@@ -14,7 +14,7 @@ Open http://localhost:8000. Use `python3 main.py --port 8080` for a different po
 
 ## Leagues
 
-On Overview, choose **Create league**, enter a name and an end date, then save. Leagues survive refresh in this browser. The end date includes the entire selected day in local time; past leagues display as ended. Click a league card to open its dedicated page and add named participants with initial avatars. Names must be unique within a league; the same name can join different leagues. Ended leagues remain viewable, but cannot accept new participants. Game assignment and final awards will be added in subsequent steps. Existing room players and games are unchanged.
+On Overview, choose **Create league**, enter a name and an end date, then save. Leagues survive refresh in this browser. The end date includes the entire selected day in local time; past leagues display as ended. Click a league card to open its dedicated page and add named participants, choosing boy or girl to assign a default 90s cartoon avatar. You can change this choice on their participant card. Each participant receives a random pastel color and hair color (brown, blond, ginger, or black) that stay saved across refreshes, including existing participants. Participants without a boy/girl choice keep their initials until a choice is made. Names must be unique within a league; the same name can join different leagues. Ended leagues remain viewable, but cannot accept new participants. Game assignment and final awards will be added in subsequent steps. Existing room players and games are unchanged.
 
 ## First round
 
