@@ -12,7 +12,7 @@ function app(initialStorage = {}) {
   });
   vm.runInContext(fs.readFileSync('docs/app.js','utf8'),context);
   vm.runInContext(fs.readFileSync('docs/league-games.js','utf8'),context);
-  return source => vm.runInContext(source,context);
+  return Object.assign(source => vm.runInContext(source,context), {context, storage, elements});
 }
 test('highest and lowest scores award all tied winners', () => {
   const run = app();
@@ -197,4 +197,50 @@ test('disabled BGG search never requests the backend', async () => {
   run(`globalThis.fetch = () => { throw Error('Unexpected backend request'); }`);
   await run(`searchBgg('Catan')`);
   assert.equal(run(`gameSource`), 'custom');
+});
+
+test('account saves commit only after server confirmation and never write local storage', async () => {
+  const run = app();
+  run(`cloudWriter = async () => {};`);
+  assert.equal(await run(`createLeague('Account league','9999-12-31')`), '');
+  assert.equal(run(`leagues.length`), 1);
+  assert.equal(run(`localStorage.getItem(LEAGUES_KEY)`), null);
+  run(`cloudWriter = async () => { throw Error('Server unavailable'); };`);
+  assert.equal(await run(`addParticipant(leagues[0].id,'Alex','boy')`), 'Server unavailable');
+  assert.equal(run(`leagues[0].participants.length`), 0);
+  assert.equal(await run(`save({players:[{id:'x',name:'X'}],games:[]})`), false);
+  assert.equal(run(`state.players.length`), 0);
+});
+
+test('signed-in startup loads the account, preserves guest data, and writes revisions', async () => {
+  const run = app({'tabletalk.v1':JSON.stringify({players:[{id:'guest',name:'Guest'}],games:[],demo:false})});
+  run(`document.body = {classList:{add(){},remove(){}}};`);
+  const calls = [];
+  run.context.fetch = async (path, options) => {
+    calls.push([path, options]);
+    const body = path === '/api/session' ? {user:{name:'Account'},csrf:'csrf',nonce:'nonce',clientId:'client'}
+      : path === '/api/data/room' ? {revision:4,value:{players:[],games:[],demo:false}}
+      : options.method === 'PUT' ? {revision:3} : {revision:2,value:[]};
+    return {ok:true,status:200,json:async()=>body};
+  };
+  await vm.runInContext(fs.readFileSync('docs/account.js','utf8'), run.context);
+  assert.equal(run(`state.players.length`), 0);
+  assert.equal(run(`document.getElementById('import-browser').hidden`), false);
+  assert.equal(await run(`createLeague('Cloud','9999-12-31')`), '');
+  const last = calls.at(-1);
+  assert.equal(last[0], '/api/data/leagues');
+  assert.equal(last[1].headers['X-CSRF-Token'], 'csrf');
+  assert.equal(JSON.parse(last[1].body).revision, 2);
+  assert.equal(JSON.parse(run.storage.get('tabletalk.v1')).players[0].name, 'Guest');
+  assert.equal(run.storage.has('tabletalk.leagues.v1'), false);
+});
+
+test('account startup failure blocks editing instead of overwriting browser or server data', async () => {
+  const run = app();
+  run(`document.body = {classList:{add(){},remove(){}}};`);
+  run.context.fetch = async () => { throw Error('Offline'); };
+  await vm.runInContext(fs.readFileSync('docs/account.js','utf8'), run.context);
+  assert.match(await run(`createLeague('Cloud','9999-12-31')`), /unavailable/);
+  assert.equal(run(`leagues.length`), 0);
+  assert.equal(run(`document.getElementById('account-retry').hidden`), false);
 });

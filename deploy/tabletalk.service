@@ -1,0 +1,23 @@
+[Unit]
+Description=TableTalk web application
+After=network.target
+
+[Service]
+User=vaheek
+WorkingDirectory=/home/vaheek/tabletalk/app
+EnvironmentFile=-/home/vaheek/tabletalk/config.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=TABLETALK_DATABASE=/home/vaheek/tabletalk/data/tabletalk.sqlite3
+Environment=APP_ORIGIN=https://games.vahe.info
+ExecStart=/home/vaheek/tabletalk/venv/bin/gunicorn --workers 1 --threads 4 --bind 127.0.0.1:8000 --access-logfile - --error-logfile - wsgi:app
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/vaheek/tabletalk/data
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

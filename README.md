@@ -4,7 +4,7 @@ A small, responsive board game scorekeeper for your group.
 
 ## Run
 
-Python 3.9+ is all you need. No packages or build step.
+For browser-local development, Python 3.9+ is all you need. The account backend additionally requires `requirements.txt`; production runs on Python 3.12.
 
 ```sh
 python3 main.py
@@ -14,7 +14,7 @@ Open http://localhost:8000. Use `python3 main.py --port 8080` for a different po
 
 ## Leagues
 
-On Overview, choose **Create league**, enter a name and an end date, then save. Leagues survive refresh in this browser. The end date includes the entire selected day in local time; past leagues display as ended. Click a league card to open its dedicated page and add named participants, choosing boy or girl to assign a default 90s cartoon avatar. You can change this choice on their participant card. Each participant receives a random pastel color and hair color (brown, blond, ginger, or black) that stay saved across refreshes, including existing participants. Participants without a boy/girl choice keep their initials until a choice is made. Names must be unique within a league; the same name can join different leagues. Ended leagues remain viewable, but cannot accept new participants. League games currently use manually entered points. BoardGameGeek search is disabled by default; its integration is retained for future use. Final league awards will be added in a subsequent step. Existing room players and games are unchanged.
+On Overview, choose **Create league**, enter a name and an end date, then save. Leagues survive refresh; signed-in leagues also load on other devices. The end date includes the entire selected day in local time; past leagues display as ended. Click a league card to open its dedicated page and add named participants, choosing boy or girl to assign a default 90s cartoon avatar. You can change this choice on their participant card. Each participant receives a random pastel color and hair color (brown, blond, ginger, or black) that stay saved across refreshes, including existing participants. Participants without a boy/girl choice keep their initials until a choice is made. Names must be unique within a league; the same name can join different leagues. Ended leagues remain viewable, but cannot accept new participants. League games currently use manually entered points. BoardGameGeek search is disabled by default; its integration is retained for future use. Final league awards will be added in a subsequent step. Existing room players and games are unchanged.
 
 ## First round
 
@@ -22,9 +22,27 @@ Add at least two players, select **Log a game**, include the people who played, 
 
 The overview shows four recent games; Game history shows every result. You can remove an incorrectly logged game. An optional, labeled demo is available while the room is empty; **Start fresh** clears that demo room, including anything added while in demo mode.
 
-## Storage
+## Storage and Google accounts
 
-Results are saved in this browser's local storage for this address. They survive a refresh but are not synced between devices or browsers. Clearing site data removes results. Use the same hostname and port to return to your room. This starter version has no accounts, backend database, or shared online room.
+The VPS deployment uses Flask and Gunicorn (`wsgi:app`). Signed-in accounts save
+room players, logged games, leagues, participants, avatar choices, and scoring
+details in SQLite. Users are identified by Google's stable account ID; passwords
+and Google access/refresh tokens are not stored. Accounts are private; shared
+league editing and invitations are not implemented yet.
+
+Signed-out use and `python3 main.py` retain browser-local storage. After signing
+in, an empty account offers **Import browser data**. Import copies both the room
+and leagues atomically, keeps the original browser copy, and refuses to overwrite
+an account that already contains data. Browser data is never imported automatically.
+Signing out returns to the separate browser-local room.
+
+Server saves use revision checks to reject stale tabs. Failed saves leave the
+current view unchanged and show an error. Reload a stale tab before editing again.
+Google sign-in requires cookies and an internet connection; SQLite itself needs
+no external database service.
+
+See [deployment instructions](deploy/README.md) for Google setup, storage,
+backups, and restore steps. The original local server does not provide account APIs.
 
 ## Check
 
@@ -48,9 +66,9 @@ To re-enable search, set `BGG_SEARCH_ENABLED` to `true` and serve the app with t
 
 Search requests go through the Python server to BGG's XML API2, including a fresh details lookup for each search. Search never substitutes mock or offline BGG results; **Add custom game** is available separately for manual logging. The token is never sent to the browser. Requests are spaced to avoid flooding BGG; rate limits, queued responses, unavailable service, and missing or rejected tokens show actionable messages. Token changes in `.env` are picked up on the next request.
 
-League game history stores BGG's ID, title, and the exact complexity value at logging time, plus the played date, winner and all participants. Later rating changes do not change previously awarded points. Dates must be within the league's lifetime and no later than today. After the end date, no new logs are accepted, even for past dates. Equal point totals share a displayed rank. Browser-local storage still applies; this is not a shared server database.
+League game history stores BGG's ID, title, and the exact complexity value at logging time, plus the played date, winner and all participants. Later rating changes do not change previously awarded points. Dates must be within the league's lifetime and no later than today. After the end date, no new logs are accepted, even for past dates. Equal point totals share a displayed rank. Storage follows the current mode: signed-in accounts use SQLite; signed-out use stays in this browser.
 
-League end dates use this device’s local date and clock. This local starter app does not enforce dates or standings against deliberate browser storage edits.
+League end dates use this device’s local date and clock. League owners control their own results; this app is not intended as a tamper-proof tournament system.
 
 Run API adapter and server tests with `python3 -m unittest discover -s tests`. Adapter tests use explicit XML fixtures; a real BGG lookup requires an approved token.
 
@@ -58,7 +76,7 @@ Run API adapter and server tests with `python3 -m unittest discover -s tests`. A
 
 Open a league, choose **Log a game**, enter its name and the points for the winner, and continue to the result form. Select everyone who played and choose the winner. Points can be 0–1,000,000 with up to four decimal places. Only the winner earns those points. All selected participants have their participation recorded.
 
-Custom games are labeled **Custom game · Manual points** in league history and have no BGG link or complexity rating. They count alongside BGG games in standings. Both paths use the same league date limits and browser-local storage. Existing BGG logs retain their scoring and remain readable.
+Custom games are labeled **Custom game · Manual points** in league history and have no BGG link or complexity rating. They count alongside BGG games in standings. Both paths use the same league date limits and account or browser storage mode. Existing BGG logs retain their scoring and remain readable.
 
 ## Appearance
 

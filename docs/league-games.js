@@ -146,9 +146,7 @@ function recordLeagueGame(leagueId, game, participantIds, winnerId, date) {
   const result = {id:uid(), name:game.name.trim(), ...scoring,
     participantIds:[...participantIds], winnerId, date, createdAt:Date.now()};
   const next = leagues.map(l => l.id === leagueId ? {...l, games:[...(l.games || []), result]} : l);
-  try { localStorage.setItem(LEAGUES_KEY, JSON.stringify(next)); }
-  catch { return 'Could not save the result. Browser storage is full or unavailable.'; }
-  leagues = next; render(); return '';
+  return persistCollection(LEAGUES_KEY, next, () => { leagues = next; }, 'Could not save the result. Browser storage is full or unavailable.');
 }
 function chooseGameSource(source) {
   searchController?.abort(); searchRequest++;
@@ -175,10 +173,10 @@ $('bgg-previous').addEventListener('click', () => searchBgg(searchQuery, searchP
 $('change-bgg-game').addEventListener('click', showSearchStep);
 $('league-game-winner').addEventListener('change', updatePointsPreview);
 $('league-game-dialog').addEventListener('close', () => { searchController?.abort(); searchRequest++; selectedBggGame = null; });
-$('league-result-form').addEventListener('submit', e => {
+$('league-result-form').addEventListener('submit', async e => {
   e.preventDefault();
   const ids = [...document.querySelectorAll('[data-league-player]:checked')].map(c => c.dataset.leaguePlayer);
-  const error = recordLeagueGame(loggingLeagueId, selectedBggGame, ids, $('league-game-winner').value, $('league-game-date').value);
+  const error = await recordLeagueGame(loggingLeagueId, selectedBggGame, ids, $('league-game-winner').value, $('league-game-date').value);
   $('league-result-error').textContent = error;
   if (!error) { selectedBggGame = null; $('league-game-dialog').close(); toast('League result saved. Points awarded!'); }
 });

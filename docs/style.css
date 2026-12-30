@@ -44,3 +44,8 @@ button.league-card{width:100%;text-align:left;background:#fffefa;color:inherit}b
 [data-theme=dark] dialog::backdrop{background:#070b09b3}
 [data-theme=dark] .close:not(.button),[data-theme=dark] .delete{color:#b6c1ae}
 @media(max-width:500px){.header-actions{gap:10px}.theme-toggle{gap:5px;font-size:10px}header>span{max-width:43%;line-height:1.5}header b{margin:0 5px}header .button{padding:10px}.theme-icon{display:none}}
+
+.account-panel{margin-top:20px;padding:18px;display:flex;align-items:center;flex-wrap:wrap;gap:14px}
+.account-panel p{flex:1 1 260px;font-size:12px;line-height:1.6;margin:0}
+.account-actions{display:flex;flex-wrap:wrap;gap:10px}
+.account-loading main>:not(header):not(#account-panel){visibility:hidden}

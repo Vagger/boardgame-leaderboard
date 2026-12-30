@@ -1,0 +1,79 @@
+"""Validate stored snapshots without trusting browser-side validation."""
+from datetime import date
+import math
+
+
+def require(condition):
+    if not condition:
+        raise ValueError('Invalid game room or league data.')
+
+
+def text(value, limit=100):
+    return isinstance(value, str) and 0 < len(value.strip()) <= limit
+
+
+def number(value, low, high):
+    return type(value) in (int, float) and math.isfinite(value) and low <= value <= high
+
+
+def day(value):
+    if not isinstance(value, str) or len(value) != 10:
+        return False
+    try:
+        return date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
+
+
+def records(value, limit):
+    require(isinstance(value, list) and len(value) <= limit)
+    require(all(isinstance(x, dict) and text(x.get('id'), 100) for x in value))
+    require(len({x['id'] for x in value}) == len(value))
+
+
+def players(value):
+    records(value, 1000)
+    for p in value:
+        require(text(p.get('name'), 80))
+        require(p.get('sex') in (None, 'boy', 'girl'))
+        require(p.get('color') in (None, '#f6d7df', '#dcd8f5', '#cfe9e3', '#f8e4bc', '#d4e5f6', '#efd8c9', '#e3ebc9', '#f3d5ed'))
+        require(p.get('hairColor') in (None, 'brown', 'blond', 'ginger', 'black'))
+    return {p['id'] for p in value}
+
+
+def validate(kind, value):
+    if kind == 'room':
+        require(isinstance(value, dict))
+        ids = players(value.get('players'))
+        games = value.get('games')
+        records(games, 10000)
+        require(type(value.get('demo', False)) is bool)
+        for game in games:
+            require(text(game.get('name'), 100) and day(game.get('date')))
+            require(game.get('scoring') in ('high', 'low'))
+            require(isinstance(game.get('notes', ''), str) and len(game.get('notes', '')) <= 240)
+            scores = game.get('scores')
+            require(isinstance(scores, list) and 2 <= len(scores) <= len(ids))
+            require(all(isinstance(s, dict) and isinstance(s.get('playerId'), str) and s['playerId'] in ids and number(s.get('score'), -1e9, 1e9) for s in scores))
+            require(len({s['playerId'] for s in scores}) == len(scores))
+    else:
+        records(value, 1000)
+        for league in value:
+            require(text(league.get('name'), 80) and day(league.get('endDate')))
+            require(number(league.get('createdAt'), 0, 253402300799999))
+            ids = players(league.get('participants', []))
+            games = league.get('games', [])
+            records(games, 10000)
+            for game in games:
+                require(text(game.get('name'), 100) and day(game.get('date')) and game['date'] <= league['endDate'])
+                chosen = game.get('participantIds')
+                require(isinstance(chosen, list) and len(chosen) >= 2)
+                require(all(isinstance(p, str) and p in ids for p in chosen))
+                require(len(set(chosen)) == len(chosen) and game.get('winnerId') in chosen)
+                if game.get('source') == 'custom':
+                    points = game.get('points')
+                    require(number(points, 0, 1000000) and abs(points * 10000 - round(points * 10000)) < .00001)
+                else:
+                    require(game.get('source') in (None, 'bgg'))
+                    require(isinstance(game.get('bggId'), str) and game['bggId'].isascii() and game['bggId'].isdigit())
+                    require(number(game.get('complexity'), 1, 5))

@@ -50,16 +50,25 @@ function validLeagueDate(value) {
   const date = new Date(value + 'T12:00:00Z');
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0,10) === value;
 }
+// The account layer supplies an asynchronous SQLite writer after sign-in.
+// Local mode remains available without a backend; account data never enters localStorage.
+let cloudWriter = null;
+function persistCollection(key, next, commit, failure) {
+  if (cloudWriter) {
+    const kind = key === KEY ? 'room' : 'leagues';
+    return cloudWriter(kind, next).then(() => { commit(); render(); return ''; })
+      .catch(error => error.message || 'Could not save. Please try again.');
+  }
+  try { localStorage.setItem(key, JSON.stringify(next)); }
+  catch { return failure; }
+  commit(); render(); return '';
+}
 function createLeague(name, endDate) {
   name = name.trim();
   if (!name || name.length > 80) return 'Enter a league name of up to 80 characters.';
   if (!validLeagueDate(endDate) || endDate < localDate()) return 'Choose an end date of today or later.';
   const next = [...leagues, {id:uid(), name, endDate, participants:[], games:[], createdAt:Date.now()}];
-  try { localStorage.setItem(LEAGUES_KEY, JSON.stringify(next)); }
-  catch { return 'Could not save the league. Browser storage is full or unavailable.'; }
-  leagues = next;
-  render();
-  return '';
+  return persistCollection(LEAGUES_KEY, next, () => { leagues = next; }, 'Could not save the league. Browser storage is full or unavailable.');
 }
 function openLeague() {
   $('league-form').reset();
@@ -79,20 +88,14 @@ function addParticipant(leagueId, name, sex) {
   if (!['boy','girl'].includes(sex)) return 'Choose boy or girl for the participant.';
   if (league.participants.some(p => p.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return 'That name is already in this league.';
   const next = leagues.map(l => l.id === leagueId ? {...l, participants:[...l.participants, {id:uid(), name, sex, color:randomPastel(), hairColor:randomHairColor()}]} : l);
-  try { localStorage.setItem(LEAGUES_KEY, JSON.stringify(next)); }
-  catch { return 'Could not save the participant. Browser storage is full or unavailable.'; }
-  leagues = next;
-  render();
-  return '';
+  return persistCollection(LEAGUES_KEY, next, () => { leagues = next; }, 'Could not save the participant. Browser storage is full or unavailable.');
 }
-function setParticipantSex(leagueId, participantId, sex) {
+async function setParticipantSex(leagueId, participantId, sex) {
   const league = leagues.find(l => l.id === leagueId);
   if (!league || league.endDate < localDate() || !league.participants.some(p => p.id === participantId) || !['boy','girl'].includes(sex)) return;
   const next = leagues.map(l => l.id === leagueId ? {...l, participants:l.participants.map(p => p.id === participantId ? {...p, sex} : p)} : l);
-  try { localStorage.setItem(LEAGUES_KEY, JSON.stringify(next)); }
-  catch { toast('Could not save the avatar. Browser storage is full or unavailable.'); render(); return; }
-  leagues = next;
-  render();
+  const error = await persistCollection(LEAGUES_KEY, next, () => { leagues = next; }, 'Could not save the avatar. Browser storage is full or unavailable.');
+  if (error) { toast(error); render(); }
 }
 function openParticipant() {
   const league = activeLeague();
@@ -105,9 +108,9 @@ function openParticipant() {
 let view = 'overview', toastTimer;
 function toast(message) { $('toast').textContent = message; $('toast').classList.add('visible'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('visible'), 4000); }
 function save(next) {
-  try { localStorage.setItem(KEY, JSON.stringify(next)); }
-  catch { toast('Could not save. Browser storage is full or unavailable.'); return false; }
-  state = next; render(); return true;
+  const finish = error => { if (error) toast(error); return !error; };
+  const result = persistCollection(KEY, next, () => { state = next; }, 'Could not save. Browser storage is full or unavailable.');
+  return result instanceof Promise ? result.then(finish) : finish(result);
 }
 function winners(game) {
   const best = (game.scoring === 'low' ? Math.min : Math.max)(...game.scores.map(s => s.score));
@@ -179,9 +182,9 @@ function render() {
     const win = winners(g); const date = new Date(g.date + 'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
     return `<div class="history-row"><div class="game-icon">⚄</div><div class="game-info"><strong>${escapeHTML(g.name)}</strong><p>${escapeHTML(date)} · ${g.scores.length} players · ${g.scoring === 'low' ? 'Lowest' : 'Highest'} score wins</p><p>${g.scores.map(s => `${escapeHTML(player(s.playerId).name)} ${s.score}`).join(' &nbsp;·&nbsp; ')}</p>${g.notes ? `<p class="note">${escapeHTML(g.notes)}</p>` : ''}</div><span class="winner">${win.length > 1 ? 'Shared win' : '♛ ' + escapeHTML(player(win[0]).name)}</span><button class="delete" data-delete="${escapeHTML(g.id)}" aria-label="Delete ${escapeHTML(g.name)} game" title="Delete game">×</button></div>`;
   }).join('') : '<div class="empty"><strong>The first chapter is yours.</strong>Your game nights will appear here. Let’s get a round in.</div>';
-  document.querySelectorAll('[data-delete]').forEach(b => b.addEventListener('click',() => {
+  document.querySelectorAll('[data-delete]').forEach(b => b.addEventListener('click',async () => {
     if (confirm('Delete this game? Its scores and wins will be removed.')) {
-      if(save({...state,games:state.games.filter(g => g.id !== b.dataset.delete)})) toast('Game removed.');
+      if(await save({...state,games:state.games.filter(g => g.id !== b.dataset.delete)})) toast('Game removed.');
     }
   }));
   if (typeof renderLeagueResults === 'function') renderLeagueResults();
@@ -200,42 +203,42 @@ function openGame() {
 }
 $('back-to-leagues').addEventListener('click', () => setView('overview'));
 $('add-participant').addEventListener('click', openParticipant);
-$('participant-form').addEventListener('submit', e => {
+$('participant-form').addEventListener('submit', async e => {
   e.preventDefault();
-  const error = addParticipant(activeLeagueId, $('participant-name').value, $('participant-sex').value);
+  const error = await addParticipant(activeLeagueId, $('participant-name').value, $('participant-sex').value);
   $('participant-error').textContent = error;
   if (!error) { $('participant-dialog').close(); toast('Participant added to the league.'); }
 });
 $('create-league').addEventListener('click',openLeague);
-$('league-form').addEventListener('submit',e => {
+$('league-form').addEventListener('submit',async e => {
   e.preventDefault();
-  const error = createLeague($('league-name').value, $('league-end-date').value);
+  const error = await createLeague($('league-name').value, $('league-end-date').value);
   $('league-error').textContent = error;
   if (!error) { $('league-dialog').close(); toast('League created.'); }
 });
-$('player-form').addEventListener('submit',e => {
+$('player-form').addEventListener('submit',async e => {
   e.preventDefault(); const name = $('player-name').value.trim();
   if (!name) { $('player-error').textContent = 'Please enter a name.'; return; }
   if(state.players.some(p => p.name.toLocaleLowerCase() === name.toLocaleLowerCase())) { $('player-error').textContent = 'That name is already at the table.'; return; }
-  if(save({...state,players:[...state.players,{id:uid(),name}]})) { $('player-dialog').close(); toast(`${name} has a seat at the table.`); }
+  if(await save({...state,players:[...state.players,{id:uid(),name}]})) { $('player-dialog').close(); toast(`${name} has a seat at the table.`); }
 });
-$('game-form').addEventListener('submit',e => {
+$('game-form').addEventListener('submit',async e => {
   e.preventDefault(); const name = $('game-name').value.trim();
   const scores = [...document.querySelectorAll('[data-player]:checked')].map(c => ({playerId:c.dataset.player,score:Number(c.closest('.score-row').querySelector('[type=number]').value)}));
   if(!name || scores.length < 2 || scores.some(s => !Number.isFinite(s.score))) { $('game-error').textContent = 'Enter a game name and scores for at least two players.'; return; }
   const date = $('game-date').value;
   if(!date || date > localDate()) { $('game-error').textContent = 'Choose a date up to today.'; return; }
   const game = {id:uid(),name,date,scoring:$('scoring').value,scores,notes:$('notes').value.trim(),createdAt:Date.now()};
-  if(save({...state,games:[...state.games,game]})) { $('game-dialog').close(); toast('Game saved. Bragging rights updated.'); }
+  if(await save({...state,games:[...state.games,game]})) { $('game-dialog').close(); toast('Game saved. Bragging rights updated.'); }
 });
-function loadDemo() {
+async function loadDemo() {
   if(state.players.length || state.games.length) return;
   const players = ['Alex','Jamie','Sam','Riley'].map(name => ({id:uid(),name}));
   const samples = [['Catan',[10,8,7,6]],['Ticket to Ride',[92,118,103,97]],['Azul',[72,65,81,59]],['Catan',[8,7,10,9]],['Wingspan',[85,91,78,88]],['Azul',[89,72,81,68]]];
   const games = samples.map(([name,values],i) => { const d = new Date(); d.setDate(d.getDate()-(samples.length-i)*3); return {id:uid(),name,date:`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,scoring:'high',scores:players.map((p,j) => ({playerId:p.id,score:values[j]})),notes:i===5 ? 'One more round turned into three.' : '',createdAt:i}; });
-  save({players,games,demo:true});
+  await save({players,games,demo:true});
 }
-$('clear-demo').addEventListener('click',() => { if(confirm('Clear this demo room, including any players or games you added to it?')) { save({players:[],games:[],demo:false}); } });
+$('clear-demo').addEventListener('click',async () => { if(confirm('Clear this demo room, including any players or games you added to it?')) { await save({players:[],games:[],demo:false}); } });
 $('add-player').addEventListener('click',openPlayer);
 $('log-game').addEventListener('click',openGame); $('hero-log').addEventListener('click',openGame);
 $('all-history').addEventListener('click',() => setView('history'));
