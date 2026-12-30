@@ -139,3 +139,68 @@ class AccountTest(unittest.TestCase):
         with database.connect(target) as db:
             self.assertEqual(database.read_collection(db, info['user']['id'], 'room')['value'], ROOM)
         self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+
+    def post(self, info, path, body=None, client=None):
+        return (client or self.client).post(path, base_url=ORIGIN, json=body or {}, headers=self.headers(info))
+
+    def test_invite_acceptance_sharing_permissions_and_removal(self):
+        owner = self.login()
+        self.put(owner, 'leagues', LEAGUES)
+        created = self.post(owner, '/api/leagues/l/invites')
+        self.assertEqual(created.status_code, 200)
+        token = created.json['url'].split('#invite=')[1]
+        path = '/api/invites/' + token + '/accept'
+        guest = app.test_client()
+        self.assertEqual(guest.post(path, base_url=ORIGIN).status_code, 401)
+        member = self.login('member', guest)
+        self.assertEqual(guest.post(path, base_url=ORIGIN).status_code, 403)
+        self.assertEqual(self.post(member, path, client=guest).status_code, 200)
+        self.assertEqual(self.post(member, path, client=guest).status_code, 200)
+        shared = guest.get('/api/data/leagues', base_url=ORIGIN).json
+        self.assertEqual(len(shared['value']), 1)
+        self.assertTrue(shared['value'][0]['readOnly'])
+        league = self.client.get('/api/data/leagues', base_url=ORIGIN).json
+        participants = league['value'][0]['participants']
+        linked = [p for p in participants if p.get('userId') == member['user']['id']]
+        self.assertEqual(len(linked), 1)
+        changed = copy.deepcopy(shared['value'])
+        changed[0]['name'] = 'Hijacked'
+        self.assertEqual(self.put(member, 'leagues', changed, shared['revision'], guest).status_code, 403)
+        self.assertEqual(self.post(member, '/api/leagues/l/invites', client=guest).status_code, 404)
+        # Members can create their own leagues while retaining their shared view.
+        self.assertEqual(self.put(member, 'leagues', shared['value'] + [{**LEAGUES[0], 'id':'mine'}], shared['revision'], guest).status_code, 200)
+        linked[0]['removed'] = True
+        self.assertEqual(self.put(owner, 'leagues', league['value'], league['revision']).status_code, 200)
+        member_leagues = guest.get('/api/data/leagues', base_url=ORIGIN).json['value']
+        self.assertEqual([l['id'] for l in member_leagues], ['mine'])
+        # Acceptance after removal creates one fresh active participant.
+        self.assertEqual(self.post(member, path, client=guest).status_code, 200)
+        league = self.client.get('/api/data/leagues', base_url=ORIGIN).json
+        self.assertEqual(sum(not p.get('removed') and p.get('userId') == member['user']['id'] for p in league['value'][0]['participants']), 1)
+        self.assertEqual(self.put(owner, 'leagues', [], league['revision']).status_code, 200)
+        self.assertEqual(self.post(member, path, client=guest).status_code, 404)
+        self.assertEqual(len(guest.get('/api/data/leagues', base_url=ORIGIN).json['value']), 1)
+
+    def test_account_suggestions_addition_and_invite_expiry(self):
+        owner = self.login()
+        other = app.test_client()
+        member = self.login('other', other)
+        self.put(owner, 'leagues', LEAGUES)
+        results = self.client.get('/api/users?q=Play', base_url=ORIGIN)
+        self.assertEqual(results.status_code, 200)
+        self.assertEqual(set(results.json['users'][0]), {'id', 'name'})
+        self.assertEqual(app.test_client().get('/api/users?q=Play', base_url=ORIGIN).status_code, 401)
+        self.assertEqual(self.client.get('/api/users?q=P', base_url=ORIGIN).json['users'], [])
+        path = '/api/leagues/l/participants'
+        self.assertEqual(self.post(owner, path, {'userId':member['user']['id'], 'sex':'girl'}).status_code, 200)
+        self.assertEqual(len(other.get('/api/data/leagues', base_url=ORIGIN).json['value']), 1)
+        # The owner's old revision must not overwrite a concurrently added member.
+        self.assertEqual(self.put(owner, 'leagues', LEAGUES, 1).status_code, 409)
+        token = self.post(owner, '/api/leagues/l/invites').json['url'].split('#invite=')[1]
+        with database.connect(self.path) as db:
+            db.execute('UPDATE league_invites SET expires_at=0')
+        self.assertEqual(self.post(member, '/api/invites/'+token+'/accept', client=other).status_code, 404)
+        saved = self.client.get('/api/data/leagues', base_url=ORIGIN).json
+        forged = copy.deepcopy(saved['value'])
+        forged[0]['participants'][0]['userId'] = member['user']['id']
+        self.assertEqual(self.put(owner, 'leagues', forged, saved['revision']).status_code, 403)

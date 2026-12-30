@@ -53,6 +53,9 @@ function validLeagueDate(value) {
 // The account layer supplies an asynchronous SQLite writer after sign-in.
 // Local mode remains available without a backend; account data never enters localStorage.
 let cloudWriter = null;
+let accountActions = null;
+let selectedParticipantUser = null;
+const currentParticipants = league => league.participants.filter(p => !p.removed);
 function persistCollection(key, next, commit, failure) {
   if (cloudWriter) {
     const kind = key === KEY ? 'room' : 'leagues';
@@ -82,25 +85,30 @@ function openLeaguePage(id) { activeLeagueId = id; setView('league'); }
 function addParticipant(leagueId, name, sex) {
   const league = leagues.find(l => l.id === leagueId);
   if (!league) return 'Choose a league first.';
+  if (league.readOnly) return 'Only the league owner can edit this league.';
   if (league.endDate < localDate()) return 'This league has ended. Participants can no longer be added.';
   name = name.trim();
   if (!name || name.length > 40) return 'Enter a participant name of up to 40 characters.';
   if (!['boy','girl'].includes(sex)) return 'Choose boy or girl for the participant.';
-  if (league.participants.some(p => p.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return 'That name is already in this league.';
+  if (currentParticipants(league).some(p => p.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return 'That name is already in this league.';
   const next = leagues.map(l => l.id === leagueId ? {...l, participants:[...l.participants, {id:uid(), name, sex, color:randomPastel(), hairColor:randomHairColor()}]} : l);
   return persistCollection(LEAGUES_KEY, next, () => { leagues = next; }, 'Could not save the participant. Browser storage is full or unavailable.');
 }
 async function setParticipantSex(leagueId, participantId, sex) {
   const league = leagues.find(l => l.id === leagueId);
-  if (!league || league.endDate < localDate() || !league.participants.some(p => p.id === participantId) || !['boy','girl'].includes(sex)) return;
+  if (!league || league.readOnly || league.endDate < localDate() || !league.participants.some(p => p.id === participantId) || !['boy','girl'].includes(sex)) return;
   const next = leagues.map(l => l.id === leagueId ? {...l, participants:l.participants.map(p => p.id === participantId ? {...p, sex} : p)} : l);
   const error = await persistCollection(LEAGUES_KEY, next, () => { leagues = next; }, 'Could not save the avatar. Browser storage is full or unavailable.');
   if (error) { toast(error); render(); }
 }
 function openParticipant() {
   const league = activeLeague();
-  if (!league || league.endDate < localDate()) return;
+  if (!league || league.readOnly || league.endDate < localDate()) return;
   $('participant-form').reset();
+  selectedParticipantUser = null;
+  ++suggestionRequest; clearTimeout(suggestionTimer);
+  $('participant-suggestions').innerHTML = '';
+  $('participant-account-choice').textContent = 'Add a participant without an account, or choose an existing user above.';
   $('participant-error').textContent = '';
   $('participant-league-name').textContent = league.name;
   $('participant-dialog').showModal();
@@ -141,20 +149,24 @@ function render() {
   if (league) {
     const ended = league.endDate < localDate();
     const date = new Date(league.endDate + 'T12:00:00').toLocaleDateString(undefined,{month:'long',day:'numeric',year:'numeric'});
-    $('league-detail-date').textContent = `${ended ? 'Ended' : 'Runs through'} ${date} · ${ended ? 'League closed' : 'Active league'}`;
-    $('league-participant-count').textContent = `${league.participants.length} ${league.participants.length === 1 ? 'participant' : 'participants'}`;
-    $('add-participant').hidden = ended;
-    $('league-participants').innerHTML = league.participants.length ? league.participants.map((p,i) => `<div class="player-card league-participant-card" style="--participant-color:${participantColor(p)}"><div class="participant-heading">${avatar(p,i)}<h3>${escapeHTML(p.name)}</h3></div>${ended ? '<p>League participant</p>' : `<label for="sex-${escapeHTML(p.id)}">Sex</label><select id="sex-${escapeHTML(p.id)}" data-participant-sex="${escapeHTML(p.id)}"><option value="" disabled ${!p.sex ? 'selected' : ''}>Choose boy or girl</option><option value="boy" ${p.sex === 'boy' ? 'selected' : ''}>Boy</option><option value="girl" ${p.sex === 'girl' ? 'selected' : ''}>Girl</option></select>`}</div>`).join('') : '<div class="empty"><strong>Take the first seat.</strong>Add the people joining this league.</div>';
+    $('league-detail-date').textContent = `${ended ? 'Ended' : 'Runs through'} ${date} · ${ended ? 'League closed' : 'Active league'}${league.readOnly ? ' · Member · View only' : ''}`;
+    $('league-participant-count').textContent = `${currentParticipants(league).length} ${currentParticipants(league).length === 1 ? 'participant' : 'participants'}`;
+    $('add-participant').hidden = ended || league.readOnly;
+    $('delete-league').hidden = !!league.readOnly;
+    $('invite-league').hidden = ended || !!league.readOnly;
+    $('invite-league').textContent = accountActions ? 'Invite with a link' : 'Sign in to invite';
+    $('league-participants').innerHTML = currentParticipants(league).length ? currentParticipants(league).map((p,i) => `<div class="player-card league-participant-card" style="--participant-color:${participantColor(p)}"><div class="participant-heading">${avatar(p,i)}<h3>${escapeHTML(p.name)}</h3></div>${ended || league.readOnly ? '<p>League participant</p>' : `<label for="sex-${escapeHTML(p.id)}">Sex</label><select id="sex-${escapeHTML(p.id)}" data-participant-sex="${escapeHTML(p.id)}"><option value="" disabled ${!p.sex ? 'selected' : ''}>Choose boy or girl</option><option value="boy" ${p.sex === 'boy' ? 'selected' : ''}>Boy</option><option value="girl" ${p.sex === 'girl' ? 'selected' : ''}>Girl</option></select>`}${league.readOnly ? '' : `<button type="button" class="text-button danger" data-remove-participant="${escapeHTML(p.id)}">Remove participant</button>`}</div>`).join('') : '<div class="empty"><strong>Take the first seat.</strong>Add the people joining this league.</div>';
   }
+  document.querySelectorAll('[data-remove-participant]').forEach(b => b.addEventListener('click', () => confirmLeagueRemoval('participant', b.dataset.removeParticipant)));
   document.querySelectorAll('[data-participant-sex]').forEach(s => s.addEventListener('change', () => setParticipantSex(activeLeagueId, s.dataset.participantSex, s.value)));
   $('add-player').hidden = !!league;
-  $('log-game').hidden = !!league && league.endDate < localDate();
+  $('log-game').hidden = !!league && (league.readOnly || league.endDate < localDate());
   $('stats').hidden = !!league;
   $('leagues-panel').hidden = view !== 'overview';
   $('leagues-list').innerHTML = leagues.length ? leagues.map(l => {
     const ended = l.endDate < localDate();
     const date = new Date(l.endDate + 'T12:00:00').toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'});
-    return `<button type="button" class="league-card" data-open-league="${escapeHTML(l.id)}"><span><strong>${escapeHTML(l.name)}</strong><span class="league-card-meta">${ended ? 'Ended' : 'Ends'} ${escapeHTML(date)} · ${l.participants.length} ${l.participants.length === 1 ? 'participant' : 'participants'}</span></span><span class="league-status ${ended ? 'ended' : ''}">${ended ? 'Ended' : 'Active'} ↗</span></button>`;
+    return `<button type="button" class="league-card" data-open-league="${escapeHTML(l.id)}"><span><strong>${escapeHTML(l.name)}</strong><span class="league-card-meta">${ended ? 'Ended' : 'Ends'} ${escapeHTML(date)} · ${currentParticipants(l).length} ${currentParticipants(l).length === 1 ? 'participant' : 'participants'}</span></span><span class="league-status ${ended ? 'ended' : ''}">${ended ? 'Ended' : 'Active'} ↗</span></button>`;
   }).join('') : '<div class="empty"><strong>Your next rivalry starts here.</strong>Create a league and choose when the competition ends.</div>';
   document.querySelectorAll('[data-open-league]').forEach(b => b.addEventListener('click', () => openLeaguePage(b.dataset.openLeague)));
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
@@ -205,7 +217,11 @@ $('back-to-leagues').addEventListener('click', () => setView('overview'));
 $('add-participant').addEventListener('click', openParticipant);
 $('participant-form').addEventListener('submit', async e => {
   e.preventDefault();
-  const error = await addParticipant(activeLeagueId, $('participant-name').value, $('participant-sex').value);
+  let error;
+  if (selectedParticipantUser && accountActions) {
+    try { await accountActions.addParticipant(activeLeagueId, selectedParticipantUser.id, $('participant-sex').value); error = ''; }
+    catch (failure) { error = failure.message; }
+  } else error = await addParticipant(activeLeagueId, $('participant-name').value, $('participant-sex').value);
   $('participant-error').textContent = error;
   if (!error) { $('participant-dialog').close(); toast('Participant added to the league.'); }
 });
@@ -245,3 +261,88 @@ $('all-history').addEventListener('click',() => setView('history'));
 document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click',() => setView(b.dataset.view)));
 document.querySelectorAll('.close').forEach(b => b.addEventListener('click',() => b.closest('dialog').close()));
 render(); if(storageWarning) toast(storageWarning);
+
+
+function removeLeagueItem(leagueId, kind, id) {
+  const league = leagues.find(l => l.id === leagueId);
+  if (!league || league.readOnly) return 'Only the league owner can remove items.';
+  let next;
+  if (kind === 'league') next = leagues.filter(l => l.id !== leagueId);
+  else next = leagues.map(l => l.id !== leagueId ? l : kind === 'game'
+    ? {...l, games:l.games.filter(g => g.id !== id)}
+    : {...l, participants:l.participants.map(p => p.id === id ? {...p, removed:true} : p)});
+  return persistCollection(LEAGUES_KEY, next, () => {
+    leagues = next;
+    if (kind === 'league') { activeLeagueId = null; view = 'overview'; }
+  }, 'Could not save the removal. Browser storage is unavailable.');
+}
+let pendingRemoval = null;
+function confirmLeagueRemoval(kind, id) {
+  const league = activeLeague();
+  if (!league || league.readOnly) return;
+  pendingRemoval = {leagueId:league.id, kind, id};
+  const name = kind === 'league' ? league.name : kind === 'game'
+    ? league.games.find(g => g.id === id)?.name : league.participants.find(p => p.id === id)?.name;
+  $('confirm-title').textContent = `${kind === 'league' ? 'Delete league' : 'Remove ' + kind}?`;
+  $('confirm-description').textContent = kind === 'league'
+    ? `Delete “${name}”, all its participants and logged games? It will disappear from every member’s dashboard. This cannot be undone.`
+    : kind === 'game' ? `Remove “${name}” from this league? Its points will be removed from the standings. This cannot be undone.`
+    : `Remove “${name}” from this league? They will lose access and leave the standings and future games. Past game results will be kept.`;
+  $('confirm-error').textContent = '';
+  $('confirm-submit').textContent = kind === 'league' ? 'Delete league' : 'Remove ' + kind;
+  $('confirm-dialog').showModal();
+}
+$('delete-league').addEventListener('click', () => confirmLeagueRemoval('league'));
+$('confirm-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!pendingRemoval) return;
+  $('confirm-submit').disabled = true;
+  try {
+    const {leagueId, kind, id} = pendingRemoval;
+    const error = await removeLeagueItem(leagueId, kind, id);
+    $('confirm-error').textContent = error;
+    if (!error) { $('confirm-dialog').close(); pendingRemoval = null; toast('Removed from the league.'); }
+  } finally { $('confirm-submit').disabled = false; }
+});
+$('invite-league').addEventListener('click', async () => {
+  if (!accountActions) { toast('Sign in to create league invitation links.'); return; }
+  const league = activeLeague();
+  if (!league || league.readOnly) return;
+  $('invite-league').disabled = true;
+  try {
+    const result = await accountActions.invite(league.id);
+    $('invite-url').value = result.url; $('invite-dialog').showModal();
+  } catch (error) { toast(error.message); }
+  finally { $('invite-league').disabled = false; }
+});
+$('copy-invite').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('invite-url').value); toast('Invitation link copied.'); }
+  catch { $('invite-url').select(); toast('Select and copy the invitation link.'); }
+});
+let suggestionRequest = 0, suggestionTimer;
+$('participant-name').addEventListener('input', () => {
+  selectedParticipantUser = null;
+  $('participant-account-choice').textContent = 'Add a participant without an account, or choose an existing user above.';
+  $('participant-suggestions').innerHTML = '';
+  clearTimeout(suggestionTimer);
+  const request = ++suggestionRequest;
+  const query = $('participant-name').value.trim();
+  if (!accountActions || query.length < 2) return;
+  suggestionTimer = setTimeout(async () => {
+    try {
+      const result = await accountActions.users(query);
+      if (request !== suggestionRequest) return;
+      const league = activeLeague();
+      const users = result.users.filter(u => !currentParticipants(league).some(p => p.userId === u.id));
+      $('participant-suggestions').innerHTML = users.map(u => `<button type="button" class="button secondary" data-user-suggestion="${u.id}">${escapeHTML(u.name)} · Account #${u.id}</button>`).join('');
+      document.querySelectorAll('[data-user-suggestion]').forEach(b => b.addEventListener('click', () => {
+        selectedParticipantUser = users.find(u => String(u.id) === b.dataset.userSuggestion);
+        $('participant-name').value = selectedParticipantUser.name.slice(0,40);
+        $('participant-account-choice').textContent = `Selected account: ${selectedParticipantUser.name} (#${selectedParticipantUser.id}). This league will appear on their dashboard.`;
+        $('participant-suggestions').innerHTML = '';
+      }));
+    } catch (error) {
+      if (request === suggestionRequest) $('participant-account-choice').textContent = 'User suggestions are unavailable. You can still add a participant without an account.';
+    }
+  }, 250);
+});

@@ -3,6 +3,7 @@
   const status = $('account-status');
   const browserData = JSON.parse(JSON.stringify({room:state, leagues}));
   let sessionInfo;
+  const inviteToken = typeof location !== 'undefined' ? new URLSearchParams(location.hash.slice(1)).get('invite') : null;
   let saving = false;
   const revisions = {};
   const blockedWriter = async () => { throw Error('Account data is unavailable. Reload before editing.'); };
@@ -34,11 +35,11 @@
   function showImport() {
     $('import-browser').hidden = state.players.length || state.games.length || leagues.length || !(browserData.room.players.length || browserData.room.games.length || browserData.leagues.length);
   }
-  async function loadData() {
+  async function loadData(resetView = true) {
     const [room, savedLeagues] = await Promise.all([api('/api/data/room'), api('/api/data/leagues')]);
     revisions.room = room.revision; revisions.leagues = savedLeagues.revision;
     state = room.value; leagues = savedLeagues.value;
-    activeLeagueId = null; view = 'overview';
+    if (resetView) { activeLeagueId = null; view = 'overview'; }
     render(); showImport();
   }
   async function write(kind, value) {
@@ -73,9 +74,39 @@
   try {
     sessionInfo = await api('/api/session');
     if (sessionInfo.user) {
-      status.textContent = `Signed in as ${sessionInfo.user.name}. Your room and leagues are private to your account.`;
+      status.textContent = `Signed in as ${sessionInfo.user.name}. Invited members can view shared leagues.`;
       $('sign-out').hidden = false;
       await loadData(); cloudWriter = write;
+      accountActions = {
+        users:query => api('/api/users?q=' + encodeURIComponent(query)),
+        invite:id => api(`/api/leagues/${encodeURIComponent(id)}/invites`, {method:'POST', body:'{}'}),
+        addParticipant:async (id, userId, sex) => {
+          if (saving) throw Error('Wait for the current save to finish.');
+          saving = true;
+          try {
+            await api(`/api/leagues/${encodeURIComponent(id)}/participants`, {method:'POST', body:JSON.stringify({userId,sex})});
+            await loadData(false);
+          } finally { saving = false; }
+        }
+      };
+      render();
+      if (inviteToken) {
+        status.textContent = 'You have a league invitation. Join to add yourself and see the league on your dashboard.';
+        const join = document.createElement('button');
+        join.type = 'button'; join.className = 'button primary'; join.textContent = 'Accept league invitation';
+        $('account-panel').appendChild(join);
+        join.onclick = async () => {
+          if (saving) { toast('Wait for the current save to finish.'); return; }
+          saving = true; join.disabled = true;
+          try {
+            await api(`/api/invites/${encodeURIComponent(inviteToken)}/accept`, {method:'POST', body:'{}'});
+            await loadData(); history.replaceState(null, '', location.pathname + location.search);
+            join.remove(); status.textContent = 'Invitation accepted. The league is on your dashboard.';
+            toast('You joined the league.');
+          } catch (error) { toast(error.message); join.disabled = false; }
+          finally { saving = false; }
+        };
+      }
       storageLabel('● Saved to your account');
       document.body.classList.remove('account-loading'); return;
     }
@@ -83,7 +114,7 @@
     if (!sessionInfo.clientId) {
       status.textContent = 'Google sign-in is being set up. You can continue saving in this browser.'; return;
     }
-    status.textContent = 'Sign in with Google to save across devices. Until then, changes stay in this browser.';
+    status.textContent = inviteToken ? 'Sign in with Google to accept your league invitation. Your invitation will be kept while you sign in.' : 'Sign in with Google to save across devices. Until then, changes stay in this browser.';
     const script = document.createElement('script');
     script.src = 'https://accounts.google.com/gsi/client'; script.async = true;
     script.onerror = () => { status.textContent = 'Google sign-in could not load. Check your connection or browser settings, then reload.'; $('account-retry').hidden = false; };

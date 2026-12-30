@@ -244,3 +244,67 @@ test('account startup failure blocks editing instead of overwriting browser or s
   assert.equal(run(`leagues.length`), 0);
   assert.equal(run(`document.getElementById('account-retry').hidden`), false);
 });
+
+test('participant removal preserves history, excludes future games and recalculates standings', () => {
+  const run = leagueGameSetup();
+  run(`recordLeagueGame(leagues[0].id,{source:'custom',name:'Cards',points:3},fixtureIds,fixtureIds[0],localDate())`);
+  assert.equal(run(`removeLeagueItem(leagues[0].id,'participant',fixtureIds[0])`), '');
+  assert.equal(run(`currentParticipants(leagues[0]).length`), 2);
+  assert.equal(run(`leagueRanking(leagues[0]).length`), 2);
+  assert.equal(run(`leagues[0].games.length`), 1);
+  assert.match(run(`recordLeagueGame(leagues[0].id,{source:'custom',name:'Cards',points:3},fixtureIds,fixtureIds[0],localDate())`), /participants/);
+  assert.equal(run(`removeLeagueItem(leagues[0].id,'game',leagues[0].games[0].id)`), '');
+  assert.equal(run(`leagues[0].games.length`), 0);
+  assert.equal(run(`removeLeagueItem(leagues[0].id,'league')`), '');
+  assert.equal(run(`leagues.length`), 1);
+  assert.equal(run(`view`), 'overview');
+});
+
+test('shared league management is blocked and failed removals preserve data', async () => {
+  const run = leagueGameSetup();
+  run(`cloudWriter = async () => { throw Error('Offline'); }`);
+  assert.equal(await run(`removeLeagueItem(leagues[0].id,'league')`), 'Offline');
+  assert.equal(run(`leagues.length`), 2);
+  run(`leagues[0].readOnly = true`);
+  assert.match(run(`removeLeagueItem(leagues[0].id,'league')`), /owner/);
+  assert.match(run(`addParticipant(leagues[0].id,'Other','girl')`), /owner/);
+  assert.match(run(`recordLeagueGame(leagues[0].id,{source:'custom',name:'Cards',points:3},fixtureIds,fixtureIds[0],localDate())`), /owner/);
+});
+
+test('league removals first show a confirmation and explain preserved history', () => {
+  const run = leagueGameSetup();
+  run(`document.getElementById('confirm-dialog').showModal = () => {}; openLeaguePage(leagues[0].id)`);
+  run(`confirmLeagueRemoval('participant',fixtureIds[0])`);
+  assert.equal(run(`currentParticipants(leagues[0]).length`), 3);
+  assert.match(run(`document.getElementById('confirm-description').textContent`), /Past game results will be kept/);
+  run(`confirmLeagueRemoval('league')`);
+  assert.equal(run(`leagues.length`), 2);
+  assert.match(run(`document.getElementById('confirm-description').textContent`), /every member/);
+});
+
+test('invitation survives signed-in startup and acceptance reloads the dashboard', async () => {
+  const run = app();
+  let join;
+  run.context.location = {hash:'#invite=test-link',pathname:'/',search:''};
+  run.context.URLSearchParams = URLSearchParams;
+  run.context.history = {replaceState(){}};
+  run.context.document.body = {classList:{add(){},remove(){}}};
+  run.context.document.createElement = () => ({remove(){}});
+  run.context.document.getElementById('account-panel').appendChild = button => {join = button;};
+  let accepted = false;
+  run.context.fetch = async path => {
+    if (path === '/api/invites/test-link/accept') accepted = true;
+    const body = path === '/api/session' ? {user:{name:'Member'},csrf:'csrf'}
+      : path === '/api/data/room' ? {revision:0,value:{players:[],games:[]}}
+      : path === '/api/data/leagues' ? {revision:accepted ? 1 : 0,value:accepted ? [{id:'shared:1:l',name:'Joined league',endDate:'9999-12-31',participants:[],games:[],readOnly:true}] : []}
+      : {ok:true};
+    return {ok:true,status:200,json:async()=>body};
+  };
+  await vm.runInContext(fs.readFileSync('docs/account.js','utf8'), run.context);
+  assert.equal(accepted, false);
+  assert.equal(join.textContent, 'Accept league invitation');
+  await join.onclick();
+  assert.equal(accepted, true);
+  assert.equal(run(`leagues[0].name`), 'Joined league');
+  assert.equal(run(`leagues[0].readOnly`), true);
+});

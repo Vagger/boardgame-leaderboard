@@ -27,8 +27,8 @@ The overview shows four recent games; Game history shows every result. You can r
 The VPS deployment uses Flask and Gunicorn (`wsgi:app`). Signed-in accounts save
 room players, logged games, leagues, participants, avatar choices, and scoring
 details in SQLite. Users are identified by Google's stable account ID; passwords
-and Google access/refresh tokens are not stored. Accounts are private; shared
-league editing and invitations are not implemented yet.
+and Google access/refresh tokens are not stored. Game rooms remain private. League owners manage participants, results and deletion;
+invited members can view the same league and standings on their own dashboards.
 
 Signed-out use and `python3 main.py` retain browser-local storage. After signing
 in, an empty account offers **Import browser data**. Import copies both the room
@@ -43,6 +43,27 @@ no external database service.
 
 See [deployment instructions](deploy/README.md) for Google setup, storage,
 backups, and restore steps. The original local server does not provide account APIs.
+
+## League management and invitations
+
+Open a league to remove a participant, remove a logged game, or delete the entire
+league. Each action has a confirmation dialog. Removing a participant excludes them
+from standings and future games and revokes their account access, while preserving
+past results. Removing a game recalculates points. Deleting a league removes it from
+all members’ dashboards.
+
+When signed in, type at least two characters in **Add participant** to suggest
+existing accounts by display name. Select an account to add the league to that
+person’s dashboard, or enter a name to add someone without an account.
+
+Owners can select **Invite with a link** and copy a link valid for seven days.
+Recipients sign in and select **Accept league invitation** to join automatically as
+an account participant. Repeated acceptance does not duplicate active participants.
+Links can be used by multiple people; deleting the league invalidates its links.
+Members see updates on reload. Only owners can manage shared leagues.
+
+The database migration creates membership and invitation tables automatically on
+startup; existing leagues stay with their owners.
 
 ## Check
 

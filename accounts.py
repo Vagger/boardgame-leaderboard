@@ -2,6 +2,8 @@
 import hmac
 import json
 import os
+import secrets
+from datetime import date
 import time
 
 from flask import Blueprint, abort, current_app, g, jsonify, request
@@ -130,7 +132,10 @@ def collection(kind):
         validate(kind, body.get('value'))
     except (ValueError, TypeError, OverflowError, KeyError, RecursionError):
         abort(400, 'Invalid game room or league data.')
-    revision = database.write_collection(db(), row['user_id'], kind, body['revision'], body['value'])
+    try:
+        revision = database.write_collection(db(), row['user_id'], kind, body['revision'], body['value'])
+    except PermissionError as error:
+        abort(403, str(error))
     if revision is None:
         abort(409, 'Another tab saved newer data. Reload before editing again.')
     return jsonify(revision=revision)
@@ -147,6 +152,8 @@ def import_browser():
         json.dumps(body, allow_nan=False)
         for kind in database.EMPTY:
             validate(kind, body.get(kind))
+        if any(l.get('readOnly') or l['id'].startswith('shared:') or any(p.get('userId') is not None for p in l.get('participants', [])) for l in body['leagues']):
+            raise ValueError()
     except (ValueError, TypeError, OverflowError, KeyError, RecursionError):
         abort(400, 'Browser data could not be imported. The original copy is unchanged.')
     db().execute('BEGIN IMMEDIATE')
@@ -161,4 +168,86 @@ def import_browser():
                             ON CONFLICT(user_id, kind) DO UPDATE SET
                             revision=excluded.revision, payload=excluded.payload''',
                          (row['user_id'], kind, current[kind]['revision'] + 1, json.dumps(body[kind], allow_nan=False)))
+    return jsonify(ok=True)
+
+
+def owned_league(user_id, league_id):
+    value = database.own_collection(db(), user_id, 'leagues')['value']
+    league = next((l for l in value if l['id'] == league_id), None)
+    if league is None:
+        abort(404, 'League not found or you are not its owner.')
+    if league['endDate'] < date.today().isoformat():
+        abort(400, 'This league has ended.')
+    return value, league
+
+
+def join_league(owner_id, league_id, user_id, sex=None):
+    value, league = owned_league(owner_id, league_id)
+    league.setdefault('participants', [])
+    league.setdefault('games', [])
+    participant = next((p for p in league['participants'] if p.get('userId') == user_id and not p.get('removed')), None)
+    if participant is None:
+        if len(league['participants']) >= 1000:
+            abort(400, 'This league has reached its participant limit.')
+        user = db().execute('SELECT name FROM users WHERE id=?', (user_id,)).fetchone()
+        if not user:
+            abort(404, 'User not found.')
+        participant = {'id': secrets.token_urlsafe(16), 'name': user['name'], 'userId': user_id,
+                       'color': '#cfe9e3', 'hairColor': 'brown'}
+        if sex:
+            participant['sex'] = sex
+        league['participants'].append(participant)
+    db().execute('INSERT OR REPLACE INTO league_members VALUES (?, ?, ?, ?)',
+                 (owner_id, league_id, user_id, participant['id']))
+    database.store_leagues(db(), owner_id, value)
+
+
+@bp.get('/api/users')
+def find_users():
+    session(required=True)
+    query = request.args.get('q', '').strip()
+    if len(query) < 2 or len(query) > 100:
+        return jsonify(users=[])
+    # Return display names only; email is never exposed by suggestions.
+    rows = db().execute('SELECT id, name FROM users WHERE instr(lower(name), lower(?))>0 ORDER BY name, id LIMIT 10', (query,)).fetchall()
+    return jsonify(users=[dict(u) for u in rows])
+
+
+@bp.post('/api/leagues/<league_id>/participants')
+def add_account_participant(league_id):
+    row = session(required=True)
+    check_csrf(row)
+    body = request.get_json()
+    if not isinstance(body, dict) or type(body.get('userId')) is not int or body.get('sex') not in ('boy', 'girl'):
+        abort(400, 'Choose a user and avatar.')
+    with db():
+        db().execute('BEGIN IMMEDIATE')
+        join_league(row['user_id'], league_id, body['userId'], body['sex'])
+    return jsonify(ok=True)
+
+
+@bp.post('/api/leagues/<league_id>/invites')
+def create_invite(league_id):
+    row = session(required=True)
+    check_csrf(row)
+    token = secrets.token_urlsafe(32)
+    with db():
+        db().execute('BEGIN IMMEDIATE')
+        owned_league(row['user_id'], league_id)
+        db().execute('INSERT INTO league_invites VALUES (?, ?, ?, ?)',
+                     (database.digest(token), row['user_id'], league_id, int(time.time()) + 7 * 86400))
+    return jsonify(url=current_app.config['APP_ORIGIN'].rstrip('/') + '/#invite=' + token)
+
+
+@bp.post('/api/invites/<token>/accept')
+def accept_invite(token):
+    row = session(required=True)
+    check_csrf(row)
+    with db():
+        db().execute('BEGIN IMMEDIATE')
+        invite = db().execute('SELECT * FROM league_invites WHERE token_hash=? AND expires_at>?',
+                              (database.digest(token), int(time.time()))).fetchone()
+        if not invite:
+            abort(404, 'This invitation is invalid or has expired. Ask the owner for a new link.')
+        join_league(invite['owner_id'], invite['league_id'], row['user_id'])
     return jsonify(ok=True)

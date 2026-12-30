@@ -49,3 +49,9 @@ button.league-card{width:100%;text-align:left;background:#fffefa;color:inherit}b
 .account-panel p{flex:1 1 260px;font-size:12px;line-height:1.6;margin:0}
 .account-actions{display:flex;flex-wrap:wrap;gap:10px}
 .account-loading main>:not(header):not(#account-panel){visibility:hidden}
+
+.league-actions{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
+.danger{color:#a33333!important}
+#participant-suggestions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#invite-url{margin-bottom:16px}
+[data-theme=dark] .danger{color:#f2aa9b!important}

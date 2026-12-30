@@ -34,7 +34,9 @@ def records(value, limit):
 def players(value):
     records(value, 1000)
     for p in value:
-        require(text(p.get('name'), 80))
+        require(text(p.get('name'), 100))
+        require(type(p.get('removed', False)) is bool)
+        require(p.get('userId') is None or type(p['userId']) is int)
         require(p.get('sex') in (None, 'boy', 'girl'))
         require(p.get('color') in (None, '#f6d7df', '#dcd8f5', '#cfe9e3', '#f8e4bc', '#d4e5f6', '#efd8c9', '#e3ebc9', '#f3d5ed'))
         require(p.get('hairColor') in (None, 'brown', 'blond', 'ginger', 'black'))

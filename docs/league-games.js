@@ -13,7 +13,7 @@ let searchRequest = 0;
 let searchController = null;
 
 function leagueRanking(league) {
-  return league.participants.map(p => {
+  return currentParticipants(league).map(p => {
     const games = (league.games || []).filter(g => g.participantIds.includes(p.id));
     const wins = games.filter(g => g.winnerId === p.id);
     return {...p, played:games.length, wins:wins.length,
@@ -31,12 +31,13 @@ function renderLeagueResults() {
   }).join('')}</tbody></table></div>` : '<div class="empty">Add participants to start the standings.</div>';
   const games = [...(league.games || [])].sort((a,b) => b.date.localeCompare(a.date) || b.createdAt-a.createdAt);
   const name = id => escapeHTML(league.participants.find(p => p.id === id)?.name || 'Unknown participant');
-  $('league-games').innerHTML = games.length ? games.map(g => `<article class="history-row"><div class="game-info"><strong>${g.source === 'custom' ? escapeHTML(g.name) : `<a href="https://boardgamegeek.com/boardgame/${escapeHTML(g.bggId)}" target="_blank" rel="noopener noreferrer">${escapeHTML(g.name)}</a>`}</strong><p>${escapeHTML(new Date(g.date + 'T12:00:00').toLocaleDateString())} · ${g.participantIds.length} players · ${g.source === 'custom' ? 'Custom game · Manual points' : `Complexity ${formatPoints(g.complexity)} / 5`}</p><p>Winner: ${name(g.winnerId)} · Other players: ${g.participantIds.filter(id => id !== g.winnerId).map(name).join(', ')}</p></div><span class="winner">${name(g.winnerId)}<br>+${formatPoints(gamePoints(g))} points</span></article>`).join('') : '<div class="empty"><strong>Your first league game is waiting.</strong>Use Log a game to add a game and enter points for the winner.</div>';
+  $('league-games').innerHTML = games.length ? games.map(g => `<article class="history-row"><div class="game-info"><strong>${g.source === 'custom' ? escapeHTML(g.name) : `<a href="https://boardgamegeek.com/boardgame/${escapeHTML(g.bggId)}" target="_blank" rel="noopener noreferrer">${escapeHTML(g.name)}</a>`}</strong><p>${escapeHTML(new Date(g.date + 'T12:00:00').toLocaleDateString())} · ${g.participantIds.length} players · ${g.source === 'custom' ? 'Custom game · Manual points' : `Complexity ${formatPoints(g.complexity)} / 5`}</p><p>Winner: ${name(g.winnerId)} · Other players: ${g.participantIds.filter(id => id !== g.winnerId).map(name).join(', ')}</p></div><span class="winner">${name(g.winnerId)}<br>+${formatPoints(gamePoints(g))} points</span>${league.readOnly ? '' : `<button type="button" class="text-button danger" data-remove-league-game="${escapeHTML(g.id)}">Remove game</button>`}</article>`).join('') : '<div class="empty"><strong>Your first league game is waiting.</strong>Use Log a game to add a game and enter points for the winner.</div>';
+  document.querySelectorAll('[data-remove-league-game]').forEach(b => b.addEventListener('click', () => confirmLeagueRemoval('game', b.dataset.removeLeagueGame)));
 }
 function openLeagueGame() {
   const league = activeLeague();
-  if (!league || league.endDate < localDate()) { toast('This league has ended. New games cannot be logged.'); return; }
-  if (league.participants.length < 2) { toast('Add at least two league participants first.'); return; }
+  if (!league || league.readOnly || league.endDate < localDate()) { toast('This league has ended. New games cannot be logged.'); return; }
+  if (currentParticipants(league).length < 2) { toast('Add at least two league participants first.'); return; }
   searchController?.abort(); searchRequest++;
   loggingLeagueId = league.id;
   selectedBggGame = null; searchResults = []; searchQuery = ''; searchPage = 0;
@@ -112,7 +113,7 @@ function showResultStep(game, league) {
   $('league-game-date').value = localDate(); $('league-game-date').max = league.endDate < localDate() ? league.endDate : localDate();
   const createdDate = league.createdAt ? new Date(league.createdAt) : null;
   $('league-game-date').min = createdDate ? `${createdDate.getFullYear()}-${String(createdDate.getMonth()+1).padStart(2,'0')}-${String(createdDate.getDate()).padStart(2,'0')}` : '';
-  $('league-game-players').innerHTML = league.participants.map(p => `<label class="league-player-choice"><input type="checkbox" data-league-player="${escapeHTML(p.id)}">${avatar(p)}<span>${escapeHTML(p.name)}</span></label>`).join('');
+  $('league-game-players').innerHTML = currentParticipants(league).map(p => `<label class="league-player-choice"><input type="checkbox" data-league-player="${escapeHTML(p.id)}">${avatar(p)}<span>${escapeHTML(p.name)}</span></label>`).join('');
   document.querySelectorAll('[data-league-player]').forEach(c => c.addEventListener('change', updateWinnerOptions));
   updateWinnerOptions();
 }
@@ -132,12 +133,13 @@ function updatePointsPreview() {
 function recordLeagueGame(leagueId, game, participantIds, winnerId, date) {
   const league = leagues.find(l => l.id === leagueId);
   if (!league) return 'Choose a league first.';
+  if (league.readOnly) return 'Only the league owner can edit this league.';
   if (league.endDate < localDate()) return 'This league has ended. New games cannot be logged.';
   if (!game || typeof game.name !== 'string' || !game.name.trim()) return 'Enter a game name first.';
   if (game.source === 'custom') {
     if (game.name.trim().length > 100 || !validCustomPoints(game.points)) return 'Enter a name up to 100 characters and 0–1,000,000 points with up to four decimal places.';
   } else if ((game.source !== undefined && game.source !== 'bgg') || !/^\d+$/.test(game.bggId) || !Number.isFinite(game.complexity) || game.complexity < 1 || game.complexity > 5) return 'Choose a BoardGameGeek game with a complexity rating first.';
-  if (!Array.isArray(participantIds) || participantIds.length < 2 || new Set(participantIds).size !== participantIds.length || participantIds.some(id => !league.participants.some(p => p.id === id))) return 'Choose at least two participants from this league.';
+  if (!Array.isArray(participantIds) || participantIds.length < 2 || new Set(participantIds).size !== participantIds.length || participantIds.some(id => !currentParticipants(league).some(p => p.id === id))) return 'Choose at least two participants from this league.';
   if (!participantIds.includes(winnerId)) return 'Choose a winner from the people who played.';
   const start = league.createdAt ? new Date(league.createdAt) : null;
   const startDate = start ? `${start.getFullYear()}-${String(start.getMonth()+1).padStart(2,'0')}-${String(start.getDate()).padStart(2,'0')}` : '';
@@ -162,7 +164,7 @@ $('custom-game-form').addEventListener('submit', e => {
   const rawPoints = $('custom-game-points').value.trim();
   const points = Number(rawPoints);
   const league = leagues.find(l => l.id === loggingLeagueId);
-  if (!league || league.endDate < localDate()) { $('custom-game-error').textContent = 'This league has ended.'; return; }
+  if (!league || league.readOnly || league.endDate < localDate()) { $('custom-game-error').textContent = 'This league has ended.'; return; }
   if (!name || name.length > 100 || !rawPoints || !validCustomPoints(points)) { $('custom-game-error').textContent = 'Enter a game name and valid points (0–1,000,000, up to four decimal places).'; return; }
   $('custom-game-error').textContent = '';
   showResultStep({source:'custom', name, points}, league);
