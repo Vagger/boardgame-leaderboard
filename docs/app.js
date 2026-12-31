@@ -13,14 +13,15 @@ try {
   }
 } catch { storageWarning = 'Saved data could not be read. Browser storage may be unavailable.'; }
 const LEAGUES_KEY = 'tabletalk.leagues.v1';
+// Keep stored color values stable; swatches define their current appearance.
 const COLOR_OPTIONS = [
-  {name:'Red',value:'#f3c3c3'}, {name:'Green',value:'#cfe9e3'},
-  {name:'Blue',value:'#d4e5f6'}, {name:'Yellow',value:'#f8e4bc'},
-  {name:'Pink',value:'#f6d7df'}, {name:'Purple',value:'#dcd8f5'},
-  {name:'Grey',value:'#dde0e4'}, {name:'Black',value:'#b7bdc7'},
-  {name:'Orange',value:'#f5d0ad'}, {name:'Peach',value:'#efd8c9'},
-  {name:'Teal',value:'#c9e5e5'}, {name:'Lime',value:'#e3ebc9'},
-  {name:'Rose',value:'#f3d5ed'}
+  {name:'Red',value:'#f3c3c3',swatch:'#ef4444'}, {name:'Green',value:'#cfe9e3',swatch:'#22c55e'},
+  {name:'Blue',value:'#d4e5f6',swatch:'#3b82f6'}, {name:'Yellow',value:'#f8e4bc',swatch:'#facc15'},
+  {name:'Pink',value:'#f6d7df',swatch:'#f472b6'}, {name:'Purple',value:'#dcd8f5',swatch:'#8b5cf6'},
+  {name:'Grey',value:'#dde0e4',swatch:'#94a3b8'}, {name:'Black',value:'#b7bdc7',swatch:'#374151'},
+  {name:'Orange',value:'#f5d0ad',swatch:'#f97316'}, {name:'Peach',value:'#efd8c9',swatch:'#fdba8c'},
+  {name:'Teal',value:'#c9e5e5',swatch:'#14b8a6'}, {name:'Lime',value:'#e3ebc9',swatch:'#a3e635'},
+  {name:'Rose',value:'#f3d5ed',swatch:'#e11d48'}
 ];
 const PASTEL_COLORS = COLOR_OPTIONS.map(option => option.value);
 const DEFAULT_PARTICIPANT_COLOR = '#cfe9e3';
@@ -36,6 +37,7 @@ const avatarMatchesGender = (id, gender) => AVATAR_OPTIONS.some(a => a.id === id
 const randomHairColor = () => HAIR_COLORS[Math.floor(Math.random() * HAIR_COLORS.length)];
 const randomPastel = () => PASTEL_COLORS[Math.floor(Math.random() * PASTEL_COLORS.length)];
 const participantColor = p => PASTEL_COLORS.includes(p.color) ? p.color : DEFAULT_PARTICIPANT_COLOR;
+const participantPaint = p => COLOR_OPTIONS.find(option => option.value === participantColor(p)).swatch;
 let leagues = [];
 try {
   const saved = JSON.parse(localStorage.getItem(LEAGUES_KEY));
@@ -152,7 +154,7 @@ function avatarPicker(prefix, selected, gender, color = DEFAULT_PARTICIPANT_COLO
   return `<fieldset class="avatar-picker"><legend>Choose your avatar</legend><div class="avatar-options">${options.map(option => `<label class="avatar-option"><input type="radio" name="${prefix}-avatar" value="${option.id}" required ${option.id === selected ? 'checked' : ''} aria-label="${escapeHTML(option.label)}"><span class="avatar-option-content" aria-hidden="true">${avatar({id:'preview',name:option.label,avatarId:option.id,color})}</span></label>`).join('')}</div></fieldset>`;
 }
 function colorPicker(prefix, selected = DEFAULT_PARTICIPANT_COLOR) {
-  return `<fieldset class="color-picker"><legend>Favorite color</legend><p>A pastel coat for your league appearance.</p><div class="color-options">${COLOR_OPTIONS.map(option => `<label class="color-option"><input type="radio" name="${prefix}-color" value="${option.value}" required ${option.value === selected ? 'checked' : ''} aria-label="${option.name}"><span class="color-option-content"><span class="color-swatch" style="--swatch-color:${option.value}" aria-hidden="true"></span><span>${option.name}</span></span></label>`).join('')}</div></fieldset>`;
+  return `<fieldset class="color-picker"><legend>Favorite color</legend><div class="color-options">${COLOR_OPTIONS.map(option => `<label class="color-option"><input type="radio" name="${prefix}-color" value="${option.value}" required ${option.value === selected ? 'checked' : ''} aria-label="${option.name}"><span class="color-option-content"><span class="color-swatch" style="--swatch-color:${option.swatch}" aria-hidden="true"></span><span>${option.name}</span></span></label>`).join('')}</div></fieldset>`;
 }
 function selectedColor(prefix) {
   const value = [...document.querySelectorAll(`input[name="${prefix}-color"]:checked`)][0]?.value;
@@ -230,15 +232,15 @@ function ranking() {
 }
 function avatar(p, index = state.players.findIndex(x => x.id === p.id)) {
   const chosen = AVATAR_OPTIONS.find(a => a.id === p.avatarId);
-  if (chosen?.file) return `<span class="avatar participant-avatar" style="--participant-color:${participantColor(p)}"><img src="avatars/${chosen.file}" alt="${escapeHTML(chosen.label)} avatar" class="chosen-avatar"></span>`;
+  if (chosen?.file) return `<span class="avatar participant-avatar" style="--participant-color:${participantPaint(p)}"><img src="avatars/${chosen.file}" alt="${escapeHTML(chosen.label)} avatar" class="chosen-avatar"></span>`;
   const gender = chosen?.gender || p.gender;
   if (['male','female'].includes(gender)) {
     const hairIndex = Math.max(0, HAIR_COLORS.indexOf(chosen?.hair || p.hairColor));
-    return `<span class="avatar participant-avatar" style="--participant-color:${participantColor(p)}"><span class="avatar-portrait" role="img" aria-label="${gender === 'male' ? 'Male' : 'Female'} avatar with ${HAIR_COLORS[hairIndex]} hair" style="background-image:url('avatars/${gender === 'male' ? 'boy' : 'girl'}-90s-hair.png');--hair-position:${hairIndex * 100 / 3}%"></span></span>`;
+    return `<span class="avatar participant-avatar" style="--participant-color:${participantPaint(p)}"><span class="avatar-portrait" role="img" aria-label="${gender === 'male' ? 'Male' : 'Female'} avatar with ${HAIR_COLORS[hairIndex]} hair" style="background-image:url('avatars/${gender === 'male' ? 'boy' : 'girl'}-90s-hair.png');--hair-position:${hairIndex * 100 / 3}%"></span></span>`;
   }
   const colors = [['#e8eddc','#738352'],['#f3e8dc','#ac8e67'],['#e5eaf1','#7a8ca5'],['#eee5ed','#a185a0'],['#e1ece7','#6b8c7b']];
   const c = colors[Math.max(0,index) % colors.length];
-  return `<span class="avatar" style="--bg:${p.color ? participantColor(p) : c[0]};--ink:${c[1]}">${escapeHTML(p.name.trim().split(/\s+/).map(w => Array.from(w)[0]).slice(0,2).join('').toUpperCase())}</span>`;
+  return `<span class="avatar" style="--bg:${p.color ? participantPaint(p) : c[0]};--ink:${c[1]}">${escapeHTML(p.name.trim().split(/\s+/).map(w => Array.from(w)[0]).slice(0,2).join('').toUpperCase())}</span>`;
 }
 function participantAvatar(p, league, index) {
   const portrait = avatar(p, index);
@@ -261,7 +263,7 @@ function render() {
     $('invite-league').hidden = ended || !!league.readOnly;
     $('award-snacks').hidden = ended || !!league.readOnly;
     $('invite-league').textContent = accountActions ? 'Invite with a link' : 'Sign in to invite';
-    $('league-participants').innerHTML = currentParticipants(league).length ? currentParticipants(league).map((p,i) => `<div class="player-card league-participant-card" style="--participant-color:${participantColor(p)}"><div class="participant-heading">${participantAvatar(p,league,i)}<h3>${escapeHTML(p.name)}</h3></div>${ended || !canEditParticipantGender(league, p) ? '<p>League participant</p>' : `<label for="gender-${escapeHTML(p.id)}">Gender</label><select id="gender-${escapeHTML(p.id)}" data-participant-gender="${escapeHTML(p.id)}"><option value="" disabled ${!p.gender ? 'selected' : ''}>Choose male or female</option><option value="male" ${p.gender === 'male' ? 'selected' : ''}>Male</option><option value="female" ${p.gender === 'female' ? 'selected' : ''}>Female</option></select><button type="button" class="text-button color-customize" data-customize-participant="${escapeHTML(p.id)}" aria-label="Change favorite color for ${escapeHTML(p.name)}"><span class="participant-color-dot" aria-hidden="true"></span>Favorite color</button>`}${league.readOnly ? '' : `<button type="button" class="text-button danger" data-remove-participant="${escapeHTML(p.id)}">Remove participant</button>`}</div>`).join('') : '<div class="empty"><strong>Take the first seat.</strong>Add the people joining this league.</div>';
+    $('league-participants').innerHTML = currentParticipants(league).length ? currentParticipants(league).map((p,i) => `<div class="player-card league-participant-card" style="--participant-color:${participantPaint(p)}"><div class="participant-heading">${participantAvatar(p,league,i)}<h3>${escapeHTML(p.name)}</h3></div>${ended || !canEditParticipantGender(league, p) ? '<p>League participant</p>' : `<label for="gender-${escapeHTML(p.id)}">Gender</label><select id="gender-${escapeHTML(p.id)}" data-participant-gender="${escapeHTML(p.id)}"><option value="" disabled ${!p.gender ? 'selected' : ''}>Choose male or female</option><option value="male" ${p.gender === 'male' ? 'selected' : ''}>Male</option><option value="female" ${p.gender === 'female' ? 'selected' : ''}>Female</option></select><button type="button" class="text-button color-customize" data-customize-participant="${escapeHTML(p.id)}" aria-label="Change favorite color for ${escapeHTML(p.name)}"><span class="participant-color-dot" aria-hidden="true"></span>Favorite color</button>`}${league.readOnly ? '' : `<button type="button" class="text-button danger" data-remove-participant="${escapeHTML(p.id)}">Remove participant</button>`}</div>`).join('') : '<div class="empty"><strong>Take the first seat.</strong>Add the people joining this league.</div>';
   }
   document.querySelectorAll('[data-remove-participant]').forEach(b => b.addEventListener('click', () => confirmLeagueRemoval('participant', b.dataset.removeParticipant)));
   document.querySelectorAll('[data-participant-gender]').forEach(s => s.addEventListener('change', () => setParticipantGender(activeLeagueId, s.dataset.participantGender, s.value)));

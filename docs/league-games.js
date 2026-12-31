@@ -1,8 +1,14 @@
 'use strict';
 // Requests use the Python backend; the BGG token stays on the server.
 const BGG_SEARCH_ENABLED = true;
-const formatPoints = value => Number(value).toLocaleString(undefined, {maximumFractionDigits:4});
-const gamePoints = game => game.source === 'custom' ? game.points : game.complexity;
+const formatPoints = value => Number(value).toLocaleString(undefined, {maximumFractionDigits:2});
+// Round each award before summing, retaining the original logged rating/points.
+const gamePoints = game => {
+  const value = game.source === 'custom' ? game.points : game.complexity;
+  // Shift the decimal in base 10 so half-cent values like 4.015 round up reliably.
+  const [significand, exponent] = value.toExponential().split('e');
+  return Math.round(Number(`${significand}e${Number(exponent) + 2}`)) / 100;
+};
 let gameSource = BGG_SEARCH_ENABLED ? 'bgg' : 'custom';
 let loggingLeagueId = null;
 let selectedBggGame = null;
@@ -18,7 +24,7 @@ function leagueRanking(league) {
     const wins = games.filter(g => g.winnerId === p.id);
     const snackPoints = (league.snackAwards || []).filter(a => a.participantIds.includes(p.id)).length;
     return {...p, played:games.length, wins:wins.length, snackPoints,
-      points:Number(wins.reduce((total,g) => total + gamePoints(g), snackPoints).toFixed(6))};
+      points:wins.reduce((total,g) => total + Math.round(gamePoints(g) * 100), snackPoints * 100) / 100};
   }).sort((a,b) => b.points-a.points || a.name.localeCompare(b.name));
 }
 function renderLeagueResults() {
@@ -28,7 +34,7 @@ function renderLeagueResults() {
   let lastPoints = null, lastRank = 0;
   $('league-standings').innerHTML = ranks.length ? `<div class="table-scroll"><table><thead><tr><th>Rank</th><th>Participant</th><th>Played</th><th>Wins</th><th>Snack points</th><th>Points</th></tr></thead><tbody>${ranks.map((p,i) => {
     if (p.points !== lastPoints) { lastRank = i + 1; lastPoints = p.points; }
-    return `<tr class="participant-standing" style="--participant-color:${participantColor(p)}"><td>${lastRank}</td><td><div class="player-name">${participantAvatar(p,league)}${escapeHTML(p.name)}</div></td><td>${p.played}</td><td>${p.wins}</td><td>${p.snackPoints}</td><td class="wins">${formatPoints(p.points)}</td></tr>`;
+    return `<tr class="participant-standing" style="--participant-color:${participantPaint(p)}"><td>${lastRank}</td><td><div class="player-name">${participantAvatar(p,league)}${escapeHTML(p.name)}</div></td><td>${p.played}</td><td>${p.wins}</td><td>${p.snackPoints}</td><td class="wins">${formatPoints(p.points)}</td></tr>`;
   }).join('')}</tbody></table></div>` : '<div class="empty">Add participants to start the standings.</div>';
   const games = [...(league.games || [])].sort((a,b) => b.date.localeCompare(a.date) || b.createdAt-a.createdAt);
   const name = id => escapeHTML(league.participants.find(p => p.id === id)?.name || 'Unknown participant');

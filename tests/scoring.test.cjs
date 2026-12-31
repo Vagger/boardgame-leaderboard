@@ -125,15 +125,32 @@ function leagueGameSetup() {
   run(`const fixtureGame = {bggId:'13',name:'Catan',complexity:2.3217}; const fixtureIds = leagues[0].participants.slice(0,2).map(p=>p.id);`);
   return run;
 }
+test('each game rounds to hundredths before totaling, including existing logs and half-cent values', () => {
+  const run = leagueGameSetup();
+  for (const [rating, expected] of [[2.8456,2.85],[2.8449,2.84],[1.005,1.01],[4.015,4.02],[0,0],[8.7654,8.77]]) {
+    assert.equal(run(`gamePoints({source:'custom',points:${rating}})`), expected);
+    if (rating >= 1 && rating <= 5) assert.equal(run(`gamePoints({complexity:${rating}})`), expected);
+  }
+  for (let i = 0; i < 2; i++) {
+    assert.equal(run(`recordLeagueGame(leagues[0].id,{...fixtureGame,complexity:2.8456},fixtureIds,fixtureIds[0],localDate())`), '');
+  }
+  assert.equal(run(`leagueRanking(leagues[0])[0].points`), 5.7);
+  assert.match(run(`bggCard({...fixtureGame,complexity:2.8456},false)`), /2\.85 points for a win/);
+  run(`openLeaguePage(leagues[0].id)`);
+  assert.match(run(`document.getElementById('league-games').innerHTML`), /\+2\.85 points/);
+  const restored = app({'tabletalk.leagues.v1':run(`localStorage.getItem(LEAGUES_KEY)`)});
+  assert.equal(restored(`leagueRanking(leagues[0])[0].points`), 5.7);
+  assert.equal(restored(`leagues[0].games[0].complexity`), 2.8456);
+});
 test('league games award only the winner complexity points and preserve participation on reload', () => {
   const run = leagueGameSetup();
   assert.equal(run(`recordLeagueGame(leagues[0].id,fixtureGame,fixtureIds,fixtureIds[1],localDate())`), '');
   assert.equal(run(`recordLeagueGame(leagues[0].id,{...fixtureGame,complexity:1.2345},fixtureIds,fixtureIds[1],localDate())`), '');
-  assert.equal(run(`JSON.stringify(leagueRanking(leagues[0]).map(p=>[p.name,p.played,p.wins,p.points]))`), '[["Sam",2,2,3.5562],["Alex",2,0,0],["Riley",0,0,0]]');
+  assert.equal(run(`JSON.stringify(leagueRanking(leagues[0]).map(p=>[p.name,p.played,p.wins,p.points]))`), '[["Sam",2,2,3.55],["Alex",2,0,0],["Riley",0,0,0]]');
   assert.equal(run(`leagues[1].games.length`), 0);
   const saved = run(`localStorage.getItem(LEAGUES_KEY)`);
   const reloaded = app({'tabletalk.leagues.v1':saved});
-  assert.equal(reloaded(`leagueRanking(leagues[0])[0].points`), 3.5562);
+  assert.equal(reloaded(`leagueRanking(leagues[0])[0].points`), 3.55);
   assert.equal(reloaded(`leagues[0].games[0].complexity`), 2.3217);
 });
 test('league game validation rejects unknown players, unrated games, invalid winners and dates', () => {
@@ -161,22 +178,22 @@ test('custom and BGG games share standings and survive reload without inventing 
   const run = leagueGameSetup();
   assert.equal(run(`recordLeagueGame(leagues[0].id,{source:'custom',name:'  House Rules  ',points:7.5},fixtureIds,fixtureIds[1],localDate())`), '');
   assert.equal(run(`recordLeagueGame(leagues[0].id,fixtureGame,fixtureIds,fixtureIds[1],localDate())`), '');
-  assert.equal(run(`leagueRanking(leagues[0])[0].points`), 9.8217);
+  assert.equal(run(`leagueRanking(leagues[0])[0].points`), 9.82);
   assert.equal(run(`leagues[0].games[0].name`), 'House Rules');
   assert.equal(run(`'bggId' in leagues[0].games[0] || 'complexity' in leagues[0].games[0]`), false);
   const restored = app({'tabletalk.leagues.v1':run(`localStorage.getItem(LEAGUES_KEY)`)});
-  assert.equal(restored(`leagueRanking(leagues[0])[0].points`), 9.8217);
+  assert.equal(restored(`leagueRanking(leagues[0])[0].points`), 9.82);
   restored(`openLeaguePage(leagues[0].id)`);
   assert.match(restored(`document.getElementById('league-games').innerHTML`), /Custom game · Manual points/);
   assert.doesNotMatch(restored(`document.getElementById('league-games').innerHTML`), /boardgame\/undefined/);
 });
-test('custom points support zero and four decimals and reject invalid amounts', () => {
+test('custom points accept four decimals, round awards to hundredths, and reject invalid amounts', () => {
   const run = leagueGameSetup();
   for (const points of ['-1','NaN','Infinity','1000001','1.12345',"'2'"])
     assert.notEqual(run(`recordLeagueGame(leagues[0].id,{source:'custom',name:'House Rules',points:${points}},fixtureIds,fixtureIds[0],localDate())`), '');
   assert.equal(run(`recordLeagueGame(leagues[0].id,{source:'custom',name:'House Rules',points:0},fixtureIds,fixtureIds[0],localDate())`), '');
   assert.equal(run(`recordLeagueGame(leagues[0].id,{source:'custom',name:'House Rules',points:8.7654},fixtureIds,fixtureIds[0],localDate())`), '');
-  assert.equal(run(`leagueRanking(leagues[0]).find(p=>p.id===fixtureIds[0]).points`), 8.7654);
+  assert.equal(run(`leagueRanking(leagues[0]).find(p=>p.id===fixtureIds[0]).points`), 8.77);
   assert.equal(run(`leagueRanking(leagues[0]).find(p=>p.id===fixtureIds[1]).played`), 2);
   run(`leagues[0].endDate='2000-01-01'`);
   assert.match(run(`recordLeagueGame(leagues[0].id,{source:'custom',name:'No more games',points:1},fixtureIds,fixtureIds[0],localDate())`), /ended/);
@@ -353,7 +370,7 @@ test('invitation survives signed-in startup and acceptance reloads the dashboard
   assert.doesNotMatch(invitation.children[2].innerHTML, /friend-1/);
   run.context.document.querySelectorAll = selector => selector === 'input[name="invite-avatar"]:checked' ? [{value:'female-ginger'}] : selector === 'input[name="invite-color"]:checked' ? [{value:'#dcd8f5'}] : [];
   invitation.children[3].onchange();
-  assert.match(invitation.children[2].innerHTML, /--participant-color:#dcd8f5/);
+  assert.match(invitation.children[2].innerHTML, /--participant-color:#8b5cf6/);
   await invitation.onsubmit({preventDefault(){}});
   assert.equal(accepted, true);
   assert.equal(run(`leagues[0].name`), 'Joined league');
@@ -583,7 +600,7 @@ test('favorite colors include the requested palette and persist across league ap
   assert.equal(reloaded(`leagues[0].participants[0].color`), black);
   reloaded(`openLeaguePage(leagues[0].id)`);
   for (const id of ['league-participants','league-standings']) {
-    assert.match(reloaded(`document.getElementById('${id}').innerHTML`), new RegExp('--participant-color:'+black));
+    assert.match(reloaded(`document.getElementById('${id}').innerHTML`), new RegExp('--participant-color:'+reloaded(`participantPaint(leagues[0].participants[0])`)));
   }
   await reloaded(`saveParticipantProfile(leagues[0].id,leagues[0].participants[0].id,'male','friend-1')`);
   assert.equal(reloaded(`leagues[0].participants[0].color`), black);
@@ -612,6 +629,6 @@ test('color previews update without clearing the selected avatar', () => {
   run.elements.get('profile-colors').listeners.change();
   const html = run.elements.get('profile-avatars').innerHTML;
   assert.match(html, /value="friend-6" required checked/);
-  assert.match(html, /--participant-color:#f6d7df/);
+  assert.match(html, /--participant-color:#f472b6/);
   assert.doesNotMatch(html, /value="friend-[1-5]"/);
 });

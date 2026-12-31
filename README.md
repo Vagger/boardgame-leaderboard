@@ -14,7 +14,7 @@ Open http://localhost:8000. Use `python3 main.py --port 8080` for a different po
 
 ## Leagues
 
-On Overview, choose **Create league**, enter a name and an end date, then save. Leagues survive refresh; signed-in leagues also load on other devices. The end date includes the entire selected day in local time; past leagues display as ended. Click a league card to open its dedicated page and add named participants, choosing a gender (Male or Female), an avatar, and a favorite pastel color. Avatar choices follow the selected gender, with Shai-Hulud available to both. The picker includes classic portraits in four hair colors, six friend portraits based on the supplied photos, and Shai-Hulud. Click or tap a participant’s current avatar to change it. Existing portrait appearances are preserved until changed. Names must be unique within a league; the same name can join different leagues. Ended leagues remain viewable, but cannot accept new participants. League games can be found on BoardGameGeek and scored by complexity, or entered manually with custom points. Final league awards will be added in a subsequent step. Existing room players and games are unchanged.
+On Overview, choose **Create league**, enter a name and an end date, then save. Leagues survive refresh; signed-in leagues also load on other devices. The end date includes the entire selected day in local time; past leagues display as ended. Click a league card to open its dedicated page and add named participants, choosing a gender (Male or Female), an avatar, and a favorite color. Avatar choices follow the selected gender, with Shai-Hulud available to both. The picker includes classic portraits in four hair colors, six friend portraits based on the supplied photos, and Shai-Hulud. Click or tap a participant’s current avatar to change it. Existing portrait appearances are preserved until changed. Names must be unique within a league; the same name can join different leagues. Ended leagues remain viewable, but cannot accept new participants. League games can be found on BoardGameGeek and scored by complexity, or entered manually with custom points. Final league awards will be added in a subsequent step. Existing room players and games are unchanged.
 
 ## First round
 
@@ -83,7 +83,7 @@ startup; existing leagues stay with their owners.
 
 Click or tap your current avatar or **Favorite color** to open appearance settings.
 Choose red, green, blue, yellow, pink, purple, grey, black, orange, peach, teal,
-lime, or rose. All colors use soft pastel shades; black is a muted charcoal.
+lime, or rose. Colors use distinct, vibrant shades; black is a deep charcoal. Existing saved color choices automatically use the refreshed palette.
 The selected color coats your avatar backdrop, participant card gradient, and
 standings row, including dark mode. The picker previews your color immediately;
 **Save appearance** saves it with your participant profile. Existing colors are
@@ -123,7 +123,7 @@ The production VPS serves the frontend and API together. A static-only host such
 
 Search requests go through the Python server to BGG's XML API2, with successful title searches cached for 15 minutes and game-detail batches cached for 24 hours in worker memory (up to 8 MiB and 256 entries). Simultaneous identical requests share the lookup, and failed or queued responses are never cached. Cache entries expire or are cleared when the token changes or the worker restarts. Search never substitutes mock or offline BGG results; **Add custom game** is available separately for manual logging. The token is never sent to the browser. Requests are spaced to avoid flooding BGG; rate limits, queued responses, unavailable service, and missing or rejected tokens show actionable messages. Token changes in `.env` are picked up on the next request.
 
-League game history stores BGG's ID, title, and the exact complexity value at logging time, plus the played date, winner and all participants. Later rating changes do not change previously awarded points. Dates must be within the league's lifetime and no later than today. After the end date, no new logs are accepted, even for past dates. Equal point totals share a displayed rank. Storage follows the current mode: signed-in accounts use SQLite; signed-out use stays in this browser.
+League game history stores BGG's ID, title, and the exact complexity value at logging time, plus the played date, winner and all participants. Each game awards points rounded to the nearest hundredth (for example, 2.8456 becomes 2.85), including previously logged games. Standings sum these rounded awards. Later BGG rating changes do not affect the stored rating. Dates must be within the league's lifetime and no later than today. After the end date, no new logs are accepted, even for past dates. Equal point totals share a displayed rank. Storage follows the current mode: signed-in accounts use SQLite; signed-out use stays in this browser.
 
 League end dates use this device’s local date and clock. League owners control their own results; this app is not intended as a tamper-proof tournament system.
 
@@ -131,10 +131,10 @@ Run API adapter and server tests with `python3 -m unittest discover -s tests`. A
 
 ## Custom league games (no API token needed)
 
-Open a league, choose **Log a game**, enter its name and the points for the winner, and continue to the result form. Select everyone who played and choose the winner. Points can be 0–1,000,000 with up to four decimal places. Only the winner earns those points. All selected participants have their participation recorded.
+Open a league, choose **Log a game**, enter its name and the points for the winner, and continue to the result form. Select everyone who played and choose the winner. Points can be 0–1,000,000 with up to four decimal places. Only the winner earns those points, rounded to the nearest hundredth per game. All selected participants have their participation recorded.
 
 Custom games are labeled **Custom game · Manual points** in league history and have no BGG link or complexity rating. They count alongside BGG games in standings. Both paths use the same league date limits and account or browser storage mode. Existing BGG logs retain their scoring and remain readable.
 
 ## Appearance
 
-Use the **Dark mode** switch in the header to change between light and dark themes. The app follows your system appearance until you choose a mode, then remembers your selection in this browser. Participant pastel colors remain the same in both themes.
+Use the **Dark mode** switch in the header to change between light and dark themes. The app follows your system appearance until you choose a mode, then remembers your selection in this browser. Participant colors remain vibrant in both themes.
