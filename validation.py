@@ -65,6 +65,14 @@ def validate(kind, value):
             require(text(league.get('name'), 80) and day(league.get('endDate')))
             require(number(league.get('createdAt'), 0, 253402300799999))
             ids = players(league.get('participants', []))
+            awards = league.get('snackAwards', [])
+            records(awards, 10000)
+            for award in awards:
+                require(number(award.get('createdAt'), 0, 253402300799999))
+                chosen = award.get('participantIds')
+                require(isinstance(chosen, list) and 1 <= len(chosen) <= len(ids))
+                require(all(isinstance(p, str) and p in ids for p in chosen))
+                require(len(set(chosen)) == len(chosen))
             games = league.get('games', [])
             records(games, 10000)
             for game in games:

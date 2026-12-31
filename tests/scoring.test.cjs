@@ -7,7 +7,7 @@ function app(initialStorage = {}) {
   const elements = new Map();
   const storage = new Map(Object.entries(initialStorage));
   const context = vm.createContext({crypto, console, setTimeout, clearTimeout,
-    document: {getElementById(id) { if(!elements.has(id)) elements.set(id, {setAttribute(){},addEventListener(){},classList:{add(){},remove(){},toggle(){}}}); return elements.get(id); }, querySelectorAll(){return [];}},
+    document: {getElementById(id) { if(!elements.has(id)) elements.set(id, {setAttribute(){},addEventListener(event, handler){this.listeners ||= {}; this.listeners[event] = handler;},classList:{add(){},remove(){},toggle(){}}}); return elements.get(id); }, querySelectorAll(){return [];}},
     localStorage: {getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},
   });
   vm.runInContext(fs.readFileSync('docs/app.js','utf8'),context);
@@ -371,4 +371,77 @@ test('signed-in league creation immediately loads the creator and preserves shar
   assert.equal(run(`leagues.length`), 2);
   assert.equal(run(`localStorage.getItem(LEAGUES_KEY)`), null);
   assert.equal(calls.some(([,options]) => options.method === 'PUT'), false);
+});
+
+test('snack awards give each selected participant one point without changing games or wins', () => {
+  const run = leagueGameSetup();
+  run(`recordLeagueGame(leagues[0].id,{source:'custom',name:'Cards',points:2.5},fixtureIds,fixtureIds[0],localDate())`);
+  assert.equal(run(`awardSnackPoints(leagues[0].id, fixtureIds)`), '');
+  assert.equal(run(`JSON.stringify(leagueRanking(leagues[0]).map(p => [p.name,p.played,p.wins,p.snackPoints,p.points]))`),
+    '[["Alex",1,1,1,3.5],["Sam",1,0,1,1],["Riley",0,0,0,0]]');
+  assert.equal(run(`leagues[1].snackAwards`), undefined);
+  const reloaded = app({'tabletalk.leagues.v1':run(`localStorage.getItem(LEAGUES_KEY)`)});
+  assert.equal(reloaded(`leagueRanking(leagues[0])[0].points`), 3.5);
+  assert.equal(reloaded(`awardSnackPoints(leagues[0].id, [leagues[0].participants[1].id])`), '');
+  assert.equal(reloaded(`leagueRanking(leagues[0]).find(p => p.name === 'Sam').points`), 2);
+  reloaded(`openLeaguePage(leagues[0].id)`);
+  assert.match(reloaded(`document.getElementById('league-snacks').innerHTML`), /Alex, Sam · \+1 point each/);
+  assert.match(reloaded(`document.getElementById('league-standings').innerHTML`), /Snack points/);
+});
+
+test('snack awards reject empty, duplicate, removed, outside and closed league selections', () => {
+  const run = leagueGameSetup();
+  for (const ids of ['[]', "['outside']", '[fixtureIds[0],fixtureIds[0]]', 'null']) {
+    assert.notEqual(run(`awardSnackPoints(leagues[0].id, ${ids})`), '');
+  }
+  run(`removeLeagueItem(leagues[0].id,'participant',fixtureIds[0])`);
+  assert.notEqual(run(`awardSnackPoints(leagues[0].id,[fixtureIds[0]])`), '');
+  run(`leagues[0].endDate = '2000-01-01'`);
+  assert.match(run(`awardSnackPoints(leagues[0].id,[fixtureIds[1]])`), /ended/);
+  run(`leagues[0].endDate = '9999-12-31'; leagues[0].readOnly = true; openLeaguePage(leagues[0].id)`);
+  assert.match(run(`awardSnackPoints(leagues[0].id,[fixtureIds[1]])`), /owner/);
+  assert.equal(run(`document.getElementById('award-snacks').hidden`), true);
+  assert.equal(run(`leagues[0].snackAwards`), undefined);
+});
+
+test('failed snack saves leave points unchanged; removal reverses only its own award', async () => {
+  const run = leagueGameSetup();
+  run(`cloudWriter = async () => {throw Error('Offline')}`);
+  assert.equal(await run(`awardSnackPoints(leagues[0].id,fixtureIds)`), 'Offline');
+  assert.equal(run(`leagueRanking(leagues[0])[0].points`), 0);
+  run(`cloudWriter = null; awardSnackPoints(leagues[0].id,fixtureIds); awardSnackPoints(leagues[0].id,[fixtureIds[1]])`);
+  assert.equal(run(`removeLeagueItem(leagues[0].id,'snack bonus',leagues[0].snackAwards[0].id)`), '');
+  assert.equal(run(`leagueRanking(leagues[0]).find(p => p.name === 'Alex').points`), 0);
+  assert.equal(run(`leagueRanking(leagues[0]).find(p => p.name === 'Sam').points`), 1);
+  run(`removeLeagueItem(leagues[0].id,'participant',fixtureIds[1])`);
+  assert.equal(run(`leagues[0].snackAwards.length`), 1);
+  assert.equal(run(`leagueRanking(leagues[0]).some(p => p.name === 'Sam')`), false);
+  const reloaded = app({'tabletalk.leagues.v1':run(`localStorage.getItem(LEAGUES_KEY)`)});
+  assert.equal(reloaded(`leagues[0].snackAwards.length`), 1);
+});
+
+test('snack dialog lists current participants and prevents a second submit during saving', async () => {
+  const run = leagueGameSetup();
+  run(`document.getElementById('snacks-form').reset = () => {};
+    document.getElementById('snacks-dialog').showModal = () => {};
+    document.getElementById('snacks-dialog').close = () => {};
+    removeLeagueItem(leagues[0].id,'participant',leagues[0].participants[2].id);
+    openLeaguePage(leagues[0].id); openSnacks();
+    let snackWrites = 0;
+    let finishSnackSave;
+    cloudWriter = () => {snackWrites++; return new Promise(resolve => {finishSnackSave = resolve;});};`);
+  assert.match(run(`document.getElementById('snack-participants').innerHTML`), /Alex/);
+  assert.match(run(`document.getElementById('snack-participants').innerHTML`), /Sam/);
+  assert.doesNotMatch(run(`document.getElementById('snack-participants').innerHTML`), /Riley/);
+  const id = run(`fixtureIds[0]`);
+  run.context.document.querySelectorAll = selector => selector === '[data-snack-participant]:checked' ? [{dataset:{snackParticipant:id}}] : [];
+  const submit = run.elements.get('snacks-form').listeners.submit;
+  const first = submit({preventDefault(){}});
+  await submit({preventDefault(){}});
+  assert.equal(run(`snackWrites`), 1);
+  assert.equal(run(`document.getElementById('submit-snacks').disabled`), true);
+  run(`finishSnackSave()`);
+  await first;
+  assert.equal(run(`leagueRanking(leagues[0]).find(p=>p.id===fixtureIds[0]).points`), 1);
+  assert.equal(run(`document.getElementById('submit-snacks').disabled`), false);
 });

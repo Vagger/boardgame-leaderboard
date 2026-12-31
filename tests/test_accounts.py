@@ -311,3 +311,38 @@ class AccountTest(unittest.TestCase):
                         {'name':'Friday', 'endDate':'2099-02-30'}, {'name':'Friday', 'endDate':None}):
             self.assertEqual(self.post(owner, path, invalid).status_code, 400)
         self.assertEqual(self.client.get('/api/data/leagues', base_url=ORIGIN).json['value'], [])
+
+    def test_snack_awards_persist_and_members_cannot_change_them(self):
+        owner = self.login()
+        self.put(owner, 'leagues', LEAGUES)
+        guest = app.test_client()
+        member = self.login('snack-member', guest)
+        token = self.post(owner, '/api/leagues/l/invites').json['url'].split('#invite=')[1]
+        self.post(member, '/api/invites/'+token+'/accept', {'gender':'male'}, guest)
+        saved = self.client.get('/api/data/leagues', base_url=ORIGIN).json
+        award = {'id':'snacks-1', 'participantIds':['a','b'], 'createdAt':1798630000000}
+        saved['value'][0]['snackAwards'] = [award]
+        self.assertEqual(self.put(owner, 'leagues', saved['value'], saved['revision']).status_code, 200)
+        shared = guest.get('/api/data/leagues', base_url=ORIGIN).json
+        self.assertEqual(shared['value'][0]['snackAwards'], [award])
+        shared['value'][0]['snackAwards'][0]['participantIds'] = [shared['value'][0]['participants'][-1]['id']]
+        self.assertEqual(self.put(member, 'leagues', shared['value'], shared['revision'], guest).status_code, 403)
+        current = self.client.get('/api/data/leagues', base_url=ORIGIN).json
+        self.assertEqual(current['value'][0]['snackAwards'], [award])
+        current['value'][0]['snackAwards'] = []
+        self.assertEqual(self.put(owner, 'leagues', current['value'], current['revision']).status_code, 200)
+        self.assertEqual(guest.get('/api/data/leagues', base_url=ORIGIN).json['value'][0]['snackAwards'], [])
+
+    def test_invalid_snack_awards_do_not_replace_saved_data(self):
+        owner = self.login()
+        self.put(owner, 'leagues', LEAGUES)
+        award = {'id':'snacks', 'participantIds':['a','b'], 'createdAt':1798630000000}
+        bad_awards = [None, {}, [None], [{**award, 'participantIds':[]}],
+                      [{**award, 'participantIds':['a','a']}], [{**award, 'participantIds':['outside']}],
+                      [{**award, 'participantIds':[{}]}], [{**award, 'createdAt':-1}],
+                      [{**award, 'createdAt':True}], [award, award]]
+        for awards in bad_awards:
+            bad = copy.deepcopy(LEAGUES)
+            bad[0]['snackAwards'] = awards
+            self.assertEqual(self.put(owner, 'leagues', bad, 1).status_code, 400)
+        self.assertEqual(self.client.get('/api/data/leagues', base_url=ORIGIN).json['value'], LEAGUES)

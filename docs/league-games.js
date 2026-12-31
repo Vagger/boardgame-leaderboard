@@ -16,8 +16,9 @@ function leagueRanking(league) {
   return currentParticipants(league).map(p => {
     const games = (league.games || []).filter(g => g.participantIds.includes(p.id));
     const wins = games.filter(g => g.winnerId === p.id);
-    return {...p, played:games.length, wins:wins.length,
-      points:Number(wins.reduce((total,g) => total + gamePoints(g), 0).toFixed(6))};
+    const snackPoints = (league.snackAwards || []).filter(a => a.participantIds.includes(p.id)).length;
+    return {...p, played:games.length, wins:wins.length, snackPoints,
+      points:Number(wins.reduce((total,g) => total + gamePoints(g), snackPoints).toFixed(6))};
   }).sort((a,b) => b.points-a.points || a.name.localeCompare(b.name));
 }
 function renderLeagueResults() {
@@ -25,15 +26,54 @@ function renderLeagueResults() {
   if (!league) return;
   const ranks = leagueRanking(league);
   let lastPoints = null, lastRank = 0;
-  $('league-standings').innerHTML = ranks.length ? `<div class="table-scroll"><table><thead><tr><th>Rank</th><th>Participant</th><th>Played</th><th>Wins</th><th>Points</th></tr></thead><tbody>${ranks.map((p,i) => {
+  $('league-standings').innerHTML = ranks.length ? `<div class="table-scroll"><table><thead><tr><th>Rank</th><th>Participant</th><th>Played</th><th>Wins</th><th>Snack points</th><th>Points</th></tr></thead><tbody>${ranks.map((p,i) => {
     if (p.points !== lastPoints) { lastRank = i + 1; lastPoints = p.points; }
-    return `<tr><td>${lastRank}</td><td><div class="player-name">${avatar(p)}${escapeHTML(p.name)}</div></td><td>${p.played}</td><td>${p.wins}</td><td class="wins">${formatPoints(p.points)}</td></tr>`;
+    return `<tr><td>${lastRank}</td><td><div class="player-name">${avatar(p)}${escapeHTML(p.name)}</div></td><td>${p.played}</td><td>${p.wins}</td><td>${p.snackPoints}</td><td class="wins">${formatPoints(p.points)}</td></tr>`;
   }).join('')}</tbody></table></div>` : '<div class="empty">Add participants to start the standings.</div>';
   const games = [...(league.games || [])].sort((a,b) => b.date.localeCompare(a.date) || b.createdAt-a.createdAt);
   const name = id => escapeHTML(league.participants.find(p => p.id === id)?.name || 'Unknown participant');
   $('league-games').innerHTML = games.length ? games.map(g => `<article class="history-row"><div class="game-info"><strong>${g.source === 'custom' ? escapeHTML(g.name) : `<a href="https://boardgamegeek.com/boardgame/${escapeHTML(g.bggId)}" target="_blank" rel="noopener noreferrer">${escapeHTML(g.name)}</a>`}</strong><p>${escapeHTML(new Date(g.date + 'T12:00:00').toLocaleDateString())} · ${g.participantIds.length} players · ${g.source === 'custom' ? 'Custom game · Manual points' : `Complexity ${formatPoints(g.complexity)} / 5`}</p><p>Winner: ${name(g.winnerId)} · Other players: ${g.participantIds.filter(id => id !== g.winnerId).map(name).join(', ')}</p></div><span class="winner">${name(g.winnerId)}<br>+${formatPoints(gamePoints(g))} points</span>${league.readOnly ? '' : `<button type="button" class="text-button danger" data-remove-league-game="${escapeHTML(g.id)}">Remove game</button>`}</article>`).join('') : '<div class="empty"><strong>Your first league game is waiting.</strong>Use Log a game to add a game and enter points for the winner.</div>';
   document.querySelectorAll('[data-remove-league-game]').forEach(b => b.addEventListener('click', () => confirmLeagueRemoval('game', b.dataset.removeLeagueGame)));
+  const awards = [...(league.snackAwards || [])].sort((a,b) => b.createdAt-a.createdAt);
+  $('league-snacks').innerHTML = awards.length ? awards.map(a => `<article class="history-row"><div class="game-info"><strong>Snack bonus</strong><p>${escapeHTML(new Date(a.createdAt).toLocaleString())}</p><p>${a.participantIds.map(name).join(', ')} · +1 point each</p></div>${league.readOnly ? '' : `<button type="button" class="text-button danger" data-remove-snack-award="${escapeHTML(a.id)}">Remove snack bonus</button>`}</article>`).join('') : '<div class="empty">Snack heroes earn 1 extra league point each.</div>';
+  document.querySelectorAll('[data-remove-snack-award]').forEach(b => b.addEventListener('click', () => confirmLeagueRemoval('snack bonus', b.dataset.removeSnackAward)));
 }
+
+let snackLeagueId = null;
+let savingSnacks = false;
+function openSnacks() {
+  const league = activeLeague();
+  if (!league || league.readOnly || league.endDate < localDate() || savingSnacks) return;
+  if (!currentParticipants(league).length) { toast('Add league participants first.'); return; }
+  snackLeagueId = league.id;
+  $('snacks-form').reset();
+  $('snacks-error').textContent = '';
+  $('snacks-league-name').textContent = league.name;
+  $('snack-participants').innerHTML = currentParticipants(league).map(p => `<label class="league-player-choice"><input type="checkbox" data-snack-participant="${escapeHTML(p.id)}">${avatar(p)}<span>${escapeHTML(p.name)}</span></label>`).join('');
+  $('snacks-dialog').showModal();
+}
+function awardSnackPoints(leagueId, participantIds) {
+  const league = leagues.find(l => l.id === leagueId);
+  if (!league || league.readOnly) return 'Only the league owner can award snack points.';
+  if (league.endDate < localDate()) return 'This league has ended. Snack points cannot be added.';
+  if (!Array.isArray(participantIds) || !participantIds.length || new Set(participantIds).size !== participantIds.length || participantIds.some(id => !currentParticipants(league).some(p => p.id === id))) return 'Choose at least one current league participant.';
+  if ((league.snackAwards || []).length >= 10000) return 'This league has reached its snack bonus limit.';
+  const award = {id:uid(), participantIds:[...participantIds], createdAt:Date.now()};
+  const next = leagues.map(l => l.id === leagueId ? {...l, snackAwards:[...(l.snackAwards || []), award]} : l);
+  return persistCollection(LEAGUES_KEY, next, () => { leagues = next; }, 'Could not save snack points. Browser storage is full or unavailable.');
+}
+$('award-snacks').addEventListener('click', openSnacks);
+$('snacks-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (savingSnacks) return;
+  savingSnacks = true; $('submit-snacks').disabled = true;
+  try {
+    const ids = [...document.querySelectorAll('[data-snack-participant]:checked')].map(c => c.dataset.snackParticipant);
+    const error = await awardSnackPoints(snackLeagueId, ids);
+    $('snacks-error').textContent = error;
+    if (!error) { $('snacks-dialog').close(); toast('Snack points awarded! +1 point for each selected participant.'); }
+  } finally { savingSnacks = false; $('submit-snacks').disabled = false; }
+});
 function openLeagueGame() {
   const league = activeLeague();
   if (!league || league.readOnly || league.endDate < localDate()) { toast('This league has ended. New games cannot be logged.'); return; }

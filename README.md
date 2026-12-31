@@ -73,6 +73,16 @@ Existing boy/girl avatar choices are preserved as Male/Female.
 The database migration creates membership and invitation tables automatically on
 startup; existing leagues stay with their owners.
 
+## Snack bonus points
+
+In an active league, the owner can select **Who brought the snacks?**, choose one
+or more current participants, and submit. Each selected person receives exactly
+1 league point per submission. Snack points appear separately in the standings
+and are included in total points, without counting as games played or wins.
+The **Snack bonuses** history records each submission; owners can remove an
+incorrect bonus to reverse its points. Members can view the bonuses. Awards save
+with the league in browser-local storage or the signed-in account.
+
 ## Check
 
 ```sh

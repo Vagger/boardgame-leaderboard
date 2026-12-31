@@ -24,6 +24,7 @@ try {
   if (saved !== null) {
     if (!Array.isArray(saved) || !saved.every(l => typeof l.id === 'string' && typeof l.name === 'string' && validLeagueDate(l.endDate) && (l.participants === undefined || (Array.isArray(l.participants) && l.participants.every(p => typeof p.id === 'string' && typeof p.name === 'string' && (p.gender === undefined || ['male','female'].includes(p.gender)) && (p.sex === undefined || ['boy','girl'].includes(p.sex))))))) throw Error('Invalid leagues');
     if (!saved.every(l => l.games === undefined || (Array.isArray(l.games) && l.games.every(g => validStoredLeagueGame(g, l.participants || []))))) throw Error('Invalid league games');
+    if (!saved.every(l => l.snackAwards === undefined || (Array.isArray(l.snackAwards) && l.snackAwards.length <= 10000 && new Set(l.snackAwards.map(a => a.id)).size === l.snackAwards.length && l.snackAwards.every(a => validStoredSnackAward(a, l.participants || []))))) throw Error('Invalid snack bonuses');
     let appearanceAdded = false;
     leagues = saved.map(l => ({...l, games:l.games || [], participants:(l.participants || []).map(p => {
       if ('sex' in p) {
@@ -49,6 +50,11 @@ function validStoredLeagueGame(g, participants) {
     ? validCustomPoints(g.points)
     : (g.source === undefined || g.source === 'bgg') && typeof g.bggId === 'string' && /^\d+$/.test(g.bggId) && Number.isFinite(g.complexity) && g.complexity >= 1 && g.complexity <= 5;
   return typeof g.id === 'string' && typeof g.name === 'string' && !!g.name.trim() && validScoring && validLeagueDate(g.date) && Array.isArray(g.participantIds) && g.participantIds.length >= 2 && new Set(g.participantIds).size === g.participantIds.length && g.participantIds.every(id => participants.some(p => p.id === id)) && g.participantIds.includes(g.winnerId);
+}
+function validStoredSnackAward(award, participants) {
+  return !!award && typeof award.id === 'string' && !!award.id.trim() && award.id.length <= 100 && Number.isFinite(award.createdAt) && award.createdAt >= 0 && award.createdAt <= 253402300799999
+    && Array.isArray(award.participantIds) && award.participantIds.length > 0 && new Set(award.participantIds).size === award.participantIds.length
+    && award.participantIds.every(id => typeof id === 'string' && participants.some(p => p.id === id));
 }
 function validLeagueDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value < '0001-01-01') return false;
@@ -172,6 +178,7 @@ function render() {
     $('add-participant').hidden = ended || league.readOnly;
     $('delete-league').hidden = !!league.readOnly;
     $('invite-league').hidden = ended || !!league.readOnly;
+    $('award-snacks').hidden = ended || !!league.readOnly;
     $('invite-league').textContent = accountActions ? 'Invite with a link' : 'Sign in to invite';
     $('league-participants').innerHTML = currentParticipants(league).length ? currentParticipants(league).map((p,i) => `<div class="player-card league-participant-card" style="--participant-color:${participantColor(p)}"><div class="participant-heading">${avatar(p,i)}<h3>${escapeHTML(p.name)}</h3></div>${ended || !canEditParticipantGender(league, p) ? '<p>League participant</p>' : `<label for="gender-${escapeHTML(p.id)}">Gender</label><select id="gender-${escapeHTML(p.id)}" data-participant-gender="${escapeHTML(p.id)}"><option value="" disabled ${!p.gender ? 'selected' : ''}>Choose male or female</option><option value="male" ${p.gender === 'male' ? 'selected' : ''}>Male</option><option value="female" ${p.gender === 'female' ? 'selected' : ''}>Female</option></select>`}${league.readOnly ? '' : `<button type="button" class="text-button danger" data-remove-participant="${escapeHTML(p.id)}">Remove participant</button>`}</div>`).join('') : '<div class="empty"><strong>Take the first seat.</strong>Add the people joining this league.</div>';
   }
@@ -286,7 +293,8 @@ function removeLeagueItem(leagueId, kind, id) {
   if (!league || league.readOnly) return 'Only the league owner can remove items.';
   let next;
   if (kind === 'league') next = leagues.filter(l => l.id !== leagueId);
-  else next = leagues.map(l => l.id !== leagueId ? l : kind === 'game'
+  else next = leagues.map(l => l.id !== leagueId ? l : kind === 'snack bonus'
+    ? {...l, snackAwards:(l.snackAwards || []).filter(a => a.id !== id)} : kind === 'game'
     ? {...l, games:l.games.filter(g => g.id !== id)}
     : {...l, participants:l.participants.map(p => p.id === id ? {...p, removed:true} : p)});
   return persistCollection(LEAGUES_KEY, next, () => {
@@ -299,11 +307,12 @@ function confirmLeagueRemoval(kind, id) {
   const league = activeLeague();
   if (!league || league.readOnly) return;
   pendingRemoval = {leagueId:league.id, kind, id};
-  const name = kind === 'league' ? league.name : kind === 'game'
+  const name = kind === 'league' ? league.name : kind === 'snack bonus' ? 'Snack bonus' : kind === 'game'
     ? league.games.find(g => g.id === id)?.name : league.participants.find(p => p.id === id)?.name;
   $('confirm-title').textContent = `${kind === 'league' ? 'Delete league' : 'Remove ' + kind}?`;
   $('confirm-description').textContent = kind === 'league'
     ? `Delete “${name}”, all its participants and logged games? It will disappear from every member’s dashboard. This cannot be undone.`
+    : kind === 'snack bonus' ? 'Remove this snack bonus? Each selected participant will lose the 1 point awarded by this submission.'
     : kind === 'game' ? `Remove “${name}” from this league? Its points will be removed from the standings. This cannot be undone.`
     : `Remove “${name}” from this league? They will lose access and leave the standings and future games. Past game results will be kept.`;
   $('confirm-error').textContent = '';
