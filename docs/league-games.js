@@ -28,7 +28,7 @@ function renderLeagueResults() {
   let lastPoints = null, lastRank = 0;
   $('league-standings').innerHTML = ranks.length ? `<div class="table-scroll"><table><thead><tr><th>Rank</th><th>Participant</th><th>Played</th><th>Wins</th><th>Snack points</th><th>Points</th></tr></thead><tbody>${ranks.map((p,i) => {
     if (p.points !== lastPoints) { lastRank = i + 1; lastPoints = p.points; }
-    return `<tr><td>${lastRank}</td><td><div class="player-name">${participantAvatar(p,league)}${escapeHTML(p.name)}</div></td><td>${p.played}</td><td>${p.wins}</td><td>${p.snackPoints}</td><td class="wins">${formatPoints(p.points)}</td></tr>`;
+    return `<tr class="participant-standing" style="--participant-color:${participantColor(p)}"><td>${lastRank}</td><td><div class="player-name">${participantAvatar(p,league)}${escapeHTML(p.name)}</div></td><td>${p.played}</td><td>${p.wins}</td><td>${p.snackPoints}</td><td class="wins">${formatPoints(p.points)}</td></tr>`;
   }).join('')}</tbody></table></div>` : '<div class="empty">Add participants to start the standings.</div>';
   const games = [...(league.games || [])].sort((a,b) => b.date.localeCompare(a.date) || b.createdAt-a.createdAt);
   const name = id => escapeHTML(league.participants.find(p => p.id === id)?.name || 'Unknown participant');

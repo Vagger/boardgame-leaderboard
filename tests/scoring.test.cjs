@@ -330,6 +330,7 @@ test('invitation survives signed-in startup and acceptance reloads the dashboard
     if (path === '/api/invites/test-link/accept') {
       assert.equal(JSON.parse(options.body).gender, 'female');
       assert.equal(JSON.parse(options.body).avatarId, 'female-ginger');
+      assert.equal(JSON.parse(options.body).color, '#dcd8f5');
       accepted = true;
     }
     const body = path === '/api/session' ? {user:{name:'Member'},csrf:'csrf'}
@@ -341,7 +342,8 @@ test('invitation survives signed-in startup and acceptance reloads the dashboard
   await vm.runInContext(fs.readFileSync('docs/account.js','utf8'), run.context);
   assert.equal(accepted, false);
   assert.equal(invitation.children[0].textContent, 'Gender');
-  assert.equal(invitation.children[3].textContent, 'Accept league invitation');
+  assert.equal(invitation.children[4].textContent, 'Accept league invitation');
+  assert.match(invitation.children[3].innerHTML, /Favorite color/);
   assert.match(invitation.children[2].innerHTML, /Choose your gender/);
   await invitation.onsubmit({preventDefault(){}});
   assert.equal(accepted, false);
@@ -349,7 +351,9 @@ test('invitation survives signed-in startup and acceptance reloads the dashboard
   chosenGender.onchange();
   assert.match(invitation.children[2].innerHTML, /Shai-Hulud/);
   assert.doesNotMatch(invitation.children[2].innerHTML, /friend-1/);
-  run.context.document.querySelectorAll = selector => selector === 'input[name="invite-avatar"]:checked' ? [{value:'female-ginger'}] : [];
+  run.context.document.querySelectorAll = selector => selector === 'input[name="invite-avatar"]:checked' ? [{value:'female-ginger'}] : selector === 'input[name="invite-color"]:checked' ? [{value:'#dcd8f5'}] : [];
+  invitation.children[3].onchange();
+  assert.match(invitation.children[2].innerHTML, /--participant-color:#dcd8f5/);
   await invitation.onsubmit({preventDefault(){}});
   assert.equal(accepted, true);
   assert.equal(run(`leagues[0].name`), 'Joined league');
@@ -560,4 +564,54 @@ test('editable current avatars are buttons while other members and ended leagues
   assert.match(run(`participantAvatar({id:'me',name:'Me',userId:2,avatarId:'friend-1'},{readOnly:true,endDate:'9999-12-31'})`), /<button[^>]+aria-label="Change avatar for Me"/);
   assert.doesNotMatch(run(`participantAvatar({id:'other',name:'Other',userId:3,avatarId:'friend-1'},{readOnly:true,endDate:'9999-12-31'})`), /<button/);
   assert.doesNotMatch(run(`participantAvatar({id:'me',name:'Me',userId:2,avatarId:'friend-1'},{endDate:'2000-01-01'})`), /<button/);
+});
+
+test('favorite colors include the requested palette and persist across league appearance changes', async () => {
+  const run = app();
+  for (const name of ['Red','Green','Blue','Yellow','Pink','Purple','Grey','Black']) {
+    assert.equal(run(`COLOR_OPTIONS.some(option => option.name === '${name}')`), true);
+  }
+  assert.equal(run(`COLOR_OPTIONS.length`), 13);
+  const black = run(`COLOR_OPTIONS.find(option => option.name === 'Black').value`);
+  assert.notEqual(black, '#000000');
+  assert.match(run(`colorPicker('test', '${black}')`), new RegExp(`value="${black}" required checked`));
+  run(`createLeague('Colors','9999-12-31'); addParticipant(leagues[0].id,'Alex','male','friend-1','#f3c3c3')`);
+  assert.equal(run(`leagues[0].participants[0].color`), '#f3c3c3');
+  assert.equal(await run(`saveParticipantProfile(leagues[0].id,leagues[0].participants[0].id,'male','friend-4','${black}')`), '');
+  const saved = run(`localStorage.getItem(LEAGUES_KEY)`);
+  const reloaded = app({'tabletalk.leagues.v1':saved});
+  assert.equal(reloaded(`leagues[0].participants[0].color`), black);
+  reloaded(`openLeaguePage(leagues[0].id)`);
+  for (const id of ['league-participants','league-standings']) {
+    assert.match(reloaded(`document.getElementById('${id}').innerHTML`), new RegExp('--participant-color:'+black));
+  }
+  await reloaded(`saveParticipantProfile(leagues[0].id,leagues[0].participants[0].id,'male','friend-1')`);
+  assert.equal(reloaded(`leagues[0].participants[0].color`), black);
+});
+
+test('members send only their own color updates and failed saves preserve their appearance', async () => {
+  const run = app();
+  run(`leagues = [{id:'shared:1:l',name:'League',endDate:'9999-12-31',readOnly:true,games:[],participants:[
+    {id:'me',name:'Me',userId:2,gender:'male',avatarId:'friend-1',color:'#cfe9e3'},
+    {id:'other',name:'Other',userId:3,gender:'female',avatarId:'friend-6',color:'#dcd8f5'}]}];
+    let savedColor = null;
+    accountActions = {userId:2,setProfile:async (id,gender,avatarId,color) => {savedColor = color;}};`);
+  assert.equal(await run(`saveParticipantProfile(leagues[0].id,'me','male','friend-1','#b7bdc7')`), '');
+  assert.equal(run(`savedColor`), '#b7bdc7');
+  assert.match(await run(`saveParticipantProfile(leagues[0].id,'other','female','friend-6','#f3c3c3')`), /own/);
+  assert.match(await run(`saveParticipantProfile(leagues[0].id,'me','male','friend-1','red;bad')`), /palette/);
+  run(`accountActions.setProfile = async () => {throw Error('Offline')}`);
+  assert.equal(await run(`saveParticipantProfile(leagues[0].id,'me','male','friend-1','#b7bdc7')`), 'Offline');
+  assert.equal(run(`leagues[0].participants[0].color`), '#cfe9e3');
+});
+
+test('color previews update without clearing the selected avatar', () => {
+  const run = app();
+  run.context.document.querySelectorAll = selector => selector === 'input[name="profile-avatar"]:checked' ? [{value:'friend-6'}] : selector === 'input[name="profile-color"]:checked' ? [{value:'#f6d7df'}] : [];
+  run.elements.get('profile-gender').value = 'female';
+  run.elements.get('profile-colors').listeners.change();
+  const html = run.elements.get('profile-avatars').innerHTML;
+  assert.match(html, /value="friend-6" required checked/);
+  assert.match(html, /--participant-color:#f6d7df/);
+  assert.doesNotMatch(html, /value="friend-[1-5]"/);
 });

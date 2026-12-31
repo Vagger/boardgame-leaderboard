@@ -4,6 +4,12 @@ import math
 
 AVATAR_IDS = tuple(f'{gender}-{hair}' for gender in ('male', 'female')
                    for hair in ('brown', 'blond', 'ginger', 'black')) + tuple(f'friend-{i}' for i in range(1, 7)) + ('shai-hulud',)
+PARTICIPANT_COLORS = ('#f3c3c3', '#cfe9e3', '#d4e5f6', '#f8e4bc', '#f6d7df', '#dcd8f5',
+                      '#dde0e4', '#b7bdc7', '#f5d0ad', '#efd8c9', '#c9e5e5', '#e3ebc9', '#f3d5ed')
+
+
+def valid_color(value):
+    return isinstance(value, str) and value in PARTICIPANT_COLORS
 
 
 def valid_avatar(value):
@@ -48,7 +54,7 @@ def players(value):
         require(p.get('gender') in (None, 'male', 'female'))
         require(p.get('avatarId') is None or valid_avatar(p['avatarId']))
         require(type(p.get('needsProfileSetup', False)) is bool)
-        require(p.get('color') in (None, '#f6d7df', '#dcd8f5', '#cfe9e3', '#f8e4bc', '#d4e5f6', '#efd8c9', '#e3ebc9', '#f3d5ed'))
+        require(p.get('color') is None or valid_color(p['color']))
         require(p.get('hairColor') in (None, 'brown', 'blond', 'ginger', 'black'))
     return {p['id'] for p in value}
 

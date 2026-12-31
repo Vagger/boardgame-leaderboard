@@ -13,7 +13,17 @@ try {
   }
 } catch { storageWarning = 'Saved data could not be read. Browser storage may be unavailable.'; }
 const LEAGUES_KEY = 'tabletalk.leagues.v1';
-const PASTEL_COLORS = ['#f6d7df','#dcd8f5','#cfe9e3','#f8e4bc','#d4e5f6','#efd8c9','#e3ebc9','#f3d5ed'];
+const COLOR_OPTIONS = [
+  {name:'Red',value:'#f3c3c3'}, {name:'Green',value:'#cfe9e3'},
+  {name:'Blue',value:'#d4e5f6'}, {name:'Yellow',value:'#f8e4bc'},
+  {name:'Pink',value:'#f6d7df'}, {name:'Purple',value:'#dcd8f5'},
+  {name:'Grey',value:'#dde0e4'}, {name:'Black',value:'#b7bdc7'},
+  {name:'Orange',value:'#f5d0ad'}, {name:'Peach',value:'#efd8c9'},
+  {name:'Teal',value:'#c9e5e5'}, {name:'Lime',value:'#e3ebc9'},
+  {name:'Rose',value:'#f3d5ed'}
+];
+const PASTEL_COLORS = COLOR_OPTIONS.map(option => option.value);
+const DEFAULT_PARTICIPANT_COLOR = '#cfe9e3';
 const HAIR_COLORS = ['brown','blond','ginger','black'];
 const AVATAR_OPTIONS = [
   ...['male','female'].flatMap(gender => HAIR_COLORS.map(hair => ({id:`${gender}-${hair}`, label:`${gender === 'male' ? 'Male' : 'Female'} · ${hair}`, gender, hair}))),
@@ -25,7 +35,7 @@ const validAvatar = id => AVATAR_OPTIONS.some(a => a.id === id);
 const avatarMatchesGender = (id, gender) => AVATAR_OPTIONS.some(a => a.id === id && (!a.gender || a.gender === gender));
 const randomHairColor = () => HAIR_COLORS[Math.floor(Math.random() * HAIR_COLORS.length)];
 const randomPastel = () => PASTEL_COLORS[Math.floor(Math.random() * PASTEL_COLORS.length)];
-const participantColor = p => PASTEL_COLORS.includes(p.color) ? p.color : PASTEL_COLORS[0];
+const participantColor = p => PASTEL_COLORS.includes(p.color) ? p.color : DEFAULT_PARTICIPANT_COLOR;
 let leagues = [];
 try {
   const saved = JSON.parse(localStorage.getItem(LEAGUES_KEY));
@@ -106,7 +116,7 @@ function openLeague() {
 let activeLeagueId = null;
 function activeLeague() { return leagues.find(l => l.id === activeLeagueId); }
 function openLeaguePage(id) { activeLeagueId = id; setView('league'); }
-function addParticipant(leagueId, name, gender, avatarId) {
+function addParticipant(leagueId, name, gender, avatarId, color = DEFAULT_PARTICIPANT_COLOR) {
   const league = leagues.find(l => l.id === leagueId);
   if (!league) return 'Choose a league first.';
   if (league.readOnly) return 'Only the league owner can edit this league.';
@@ -115,8 +125,9 @@ function addParticipant(leagueId, name, gender, avatarId) {
   if (!name || name.length > 40) return 'Enter a participant name of up to 40 characters.';
   if (!['male','female'].includes(gender)) return 'Choose male or female for the participant.';
   if (!avatarMatchesGender(avatarId, gender)) return 'Choose an avatar for the participant.';
+  if (!PASTEL_COLORS.includes(color)) return 'Choose a favorite color from the palette.';
   if (currentParticipants(league).some(p => p.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return 'That name is already in this league.';
-  const next = leagues.map(l => l.id === leagueId ? {...l, participants:[...l.participants, {id:uid(), name, gender, avatarId, color:PASTEL_COLORS[2], hairColor:'brown'}]} : l);
+  const next = leagues.map(l => l.id === leagueId ? {...l, participants:[...l.participants, {id:uid(), name, gender, avatarId, color, hairColor:'brown'}]} : l);
   return persistCollection(LEAGUES_KEY, next, () => { leagues = next; }, 'Could not save the participant. Browser storage is full or unavailable.');
 }
 async function setParticipantGender(leagueId, participantId, gender) {
@@ -135,10 +146,17 @@ async function setParticipantGender(leagueId, participantId, gender) {
 function canEditParticipantGender(league, participant) {
   return !league.readOnly || !!(accountActions && participant.userId === accountActions.userId);
 }
-function avatarPicker(prefix, selected, gender) {
+function avatarPicker(prefix, selected, gender, color = DEFAULT_PARTICIPANT_COLOR) {
   if (!['male','female'].includes(gender)) return '<p class="avatar-picker-hint">Choose your gender to see the available avatars.</p>';
   const options = AVATAR_OPTIONS.filter(option => !option.gender || option.gender === gender);
-  return `<fieldset class="avatar-picker"><legend>Choose your avatar</legend><div class="avatar-options">${options.map(option => `<label class="avatar-option"><input type="radio" name="${prefix}-avatar" value="${option.id}" required ${option.id === selected ? 'checked' : ''} aria-label="${escapeHTML(option.label)}"><span class="avatar-option-content" aria-hidden="true">${avatar({id:'preview',name:option.label,avatarId:option.id,color:PASTEL_COLORS[2]})}</span></label>`).join('')}</div></fieldset>`;
+  return `<fieldset class="avatar-picker"><legend>Choose your avatar</legend><div class="avatar-options">${options.map(option => `<label class="avatar-option"><input type="radio" name="${prefix}-avatar" value="${option.id}" required ${option.id === selected ? 'checked' : ''} aria-label="${escapeHTML(option.label)}"><span class="avatar-option-content" aria-hidden="true">${avatar({id:'preview',name:option.label,avatarId:option.id,color})}</span></label>`).join('')}</div></fieldset>`;
+}
+function colorPicker(prefix, selected = DEFAULT_PARTICIPANT_COLOR) {
+  return `<fieldset class="color-picker"><legend>Favorite color</legend><p>A pastel coat for your league appearance.</p><div class="color-options">${COLOR_OPTIONS.map(option => `<label class="color-option"><input type="radio" name="${prefix}-color" value="${option.value}" required ${option.value === selected ? 'checked' : ''} aria-label="${option.name}"><span class="color-option-content"><span class="color-swatch" style="--swatch-color:${option.value}" aria-hidden="true"></span><span>${option.name}</span></span></label>`).join('')}</div></fieldset>`;
+}
+function selectedColor(prefix) {
+  const value = [...document.querySelectorAll(`input[name="${prefix}-color"]:checked`)][0]?.value;
+  return PASTEL_COLORS.includes(value) ? value : DEFAULT_PARTICIPANT_COLOR;
 }
 function selectedAvatar(prefix) {
   return [...document.querySelectorAll(`input[name="${prefix}-avatar"]:checked`)][0]?.value || '';
@@ -151,7 +169,8 @@ function openParticipantProfile(leagueId, participantId) {
   profileTarget = {leagueId, participantId};
   $('profile-name').textContent = `${participant.name} · ${league.name}`;
   $('profile-gender').value = participant.gender || '';
-  $('profile-avatars').innerHTML = avatarPicker('profile', participant.avatarId, participant.gender);
+  $('profile-colors').innerHTML = colorPicker('profile', participantColor(participant));
+  $('profile-avatars').innerHTML = avatarPicker('profile', participant.avatarId, participant.gender, participantColor(participant));
   $('profile-error').textContent = '';
   $('profile-dialog').showModal();
 }
@@ -162,24 +181,27 @@ function promptMissingProfile() {
     if (participant && league.endDate >= localDate()) { openParticipantProfile(league.id, participant.id); return; }
   }
 }
-async function saveParticipantProfile(leagueId, participantId, gender, avatarId) {
+async function saveParticipantProfile(leagueId, participantId, gender, avatarId, color) {
   const league = leagues.find(l => l.id === leagueId);
   const participant = league?.participants.find(p => p.id === participantId && !p.removed);
   if (!participant || !canEditParticipantGender(league, participant)) return 'You can only customize your own participant profile.';
   if (league.endDate < localDate()) return 'This league has ended.';
   if (!['male','female'].includes(gender) || !avatarMatchesGender(avatarId, gender)) return 'Choose a gender and an avatar.';
+  color = color === undefined ? participantColor(participant) : color;
+  if (!PASTEL_COLORS.includes(color)) return 'Choose a favorite color from the palette.';
   if (accountActions && participant.userId === accountActions.userId) {
-    try { await accountActions.setProfile(leagueId, gender, avatarId); return ''; }
+    try { await accountActions.setProfile(leagueId, gender, avatarId, color); return ''; }
     catch (error) { return error.message; }
   }
-  const next = leagues.map(l => l.id === leagueId ? {...l, participants:l.participants.map(p => p.id === participantId ? {...p,gender,avatarId} : p)} : l);
-  return persistCollection(LEAGUES_KEY, next, () => {leagues = next;}, 'Could not save the avatar. Browser storage is unavailable.');
+  const next = leagues.map(l => l.id === leagueId ? {...l, participants:l.participants.map(p => p.id === participantId ? {...p,gender,avatarId,color} : p)} : l);
+  return persistCollection(LEAGUES_KEY, next, () => {leagues = next;}, 'Could not save your appearance. Browser storage is unavailable.');
 }
 function openParticipant() {
   const league = activeLeague();
   if (!league || league.readOnly || league.endDate < localDate()) return;
   $('participant-form').reset();
   $('participant-avatars').innerHTML = avatarPicker('participant');
+  $('participant-colors').innerHTML = colorPicker('participant');
   selectedParticipantUser = null;
   ++suggestionRequest; clearTimeout(suggestionTimer);
   $('participant-suggestions').innerHTML = '';
@@ -239,7 +261,7 @@ function render() {
     $('invite-league').hidden = ended || !!league.readOnly;
     $('award-snacks').hidden = ended || !!league.readOnly;
     $('invite-league').textContent = accountActions ? 'Invite with a link' : 'Sign in to invite';
-    $('league-participants').innerHTML = currentParticipants(league).length ? currentParticipants(league).map((p,i) => `<div class="player-card league-participant-card" style="--participant-color:${participantColor(p)}"><div class="participant-heading">${participantAvatar(p,league,i)}<h3>${escapeHTML(p.name)}</h3></div>${ended || !canEditParticipantGender(league, p) ? '<p>League participant</p>' : `<label for="gender-${escapeHTML(p.id)}">Gender</label><select id="gender-${escapeHTML(p.id)}" data-participant-gender="${escapeHTML(p.id)}"><option value="" disabled ${!p.gender ? 'selected' : ''}>Choose male or female</option><option value="male" ${p.gender === 'male' ? 'selected' : ''}>Male</option><option value="female" ${p.gender === 'female' ? 'selected' : ''}>Female</option></select>`}${league.readOnly ? '' : `<button type="button" class="text-button danger" data-remove-participant="${escapeHTML(p.id)}">Remove participant</button>`}</div>`).join('') : '<div class="empty"><strong>Take the first seat.</strong>Add the people joining this league.</div>';
+    $('league-participants').innerHTML = currentParticipants(league).length ? currentParticipants(league).map((p,i) => `<div class="player-card league-participant-card" style="--participant-color:${participantColor(p)}"><div class="participant-heading">${participantAvatar(p,league,i)}<h3>${escapeHTML(p.name)}</h3></div>${ended || !canEditParticipantGender(league, p) ? '<p>League participant</p>' : `<label for="gender-${escapeHTML(p.id)}">Gender</label><select id="gender-${escapeHTML(p.id)}" data-participant-gender="${escapeHTML(p.id)}"><option value="" disabled ${!p.gender ? 'selected' : ''}>Choose male or female</option><option value="male" ${p.gender === 'male' ? 'selected' : ''}>Male</option><option value="female" ${p.gender === 'female' ? 'selected' : ''}>Female</option></select><button type="button" class="text-button color-customize" data-customize-participant="${escapeHTML(p.id)}" aria-label="Change favorite color for ${escapeHTML(p.name)}"><span class="participant-color-dot" aria-hidden="true"></span>Favorite color</button>`}${league.readOnly ? '' : `<button type="button" class="text-button danger" data-remove-participant="${escapeHTML(p.id)}">Remove participant</button>`}</div>`).join('') : '<div class="empty"><strong>Take the first seat.</strong>Add the people joining this league.</div>';
   }
   document.querySelectorAll('[data-remove-participant]').forEach(b => b.addEventListener('click', () => confirmLeagueRemoval('participant', b.dataset.removeParticipant)));
   document.querySelectorAll('[data-participant-gender]').forEach(s => s.addEventListener('change', () => setParticipantGender(activeLeagueId, s.dataset.participantGender, s.value)));
@@ -304,9 +326,9 @@ $('participant-form').addEventListener('submit', async e => {
   e.preventDefault();
   let error;
   if (selectedParticipantUser && accountActions) {
-    try { await accountActions.addParticipant(activeLeagueId, selectedParticipantUser.id, $('participant-gender').value, selectedAvatar('participant')); error = ''; }
+    try { await accountActions.addParticipant(activeLeagueId, selectedParticipantUser.id, $('participant-gender').value, selectedAvatar('participant'), selectedColor('participant')); error = ''; }
     catch (failure) { error = failure.message; }
-  } else error = await addParticipant(activeLeagueId, $('participant-name').value, $('participant-gender').value, selectedAvatar('participant'));
+  } else error = await addParticipant(activeLeagueId, $('participant-name').value, $('participant-gender').value, selectedAvatar('participant'), selectedColor('participant'));
   $('participant-error').textContent = error;
   if (!error) { $('participant-dialog').close(); toast('Participant added to the league.'); }
 });
@@ -439,15 +461,22 @@ $('profile-form').addEventListener('submit', async e => {
   if (!profileTarget || $('profile-submit').disabled) return;
   $('profile-submit').disabled = true;
   try {
-    const error = await saveParticipantProfile(profileTarget.leagueId, profileTarget.participantId, $('profile-gender').value, selectedAvatar('profile'));
+    const error = await saveParticipantProfile(profileTarget.leagueId, profileTarget.participantId, $('profile-gender').value, selectedAvatar('profile'), selectedColor('profile'));
     $('profile-error').textContent = error;
-    if (!error) { $('profile-dialog').close(); profileTarget = null; toast('Your avatar is ready for game night.'); }
+    if (!error) { $('profile-dialog').close(); profileTarget = null; toast('Your league appearance has been saved.'); }
   } finally { $('profile-submit').disabled = false; }
 });
 
 $('participant-gender').addEventListener('change', () => {
-  $('participant-avatars').innerHTML = avatarPicker('participant', selectedAvatar('participant'), $('participant-gender').value);
+  $('participant-avatars').innerHTML = avatarPicker('participant', selectedAvatar('participant'), $('participant-gender').value, selectedColor('participant'));
 });
 $('profile-gender').addEventListener('change', () => {
-  $('profile-avatars').innerHTML = avatarPicker('profile', selectedAvatar('profile'), $('profile-gender').value);
+  $('profile-avatars').innerHTML = avatarPicker('profile', selectedAvatar('profile'), $('profile-gender').value, selectedColor('profile'));
+});
+
+$('participant-colors').addEventListener('change', () => {
+  $('participant-avatars').innerHTML = avatarPicker('participant', selectedAvatar('participant'), $('participant-gender').value, selectedColor('participant'));
+});
+$('profile-colors').addEventListener('change', () => {
+  $('profile-avatars').innerHTML = avatarPicker('profile', selectedAvatar('profile'), $('profile-gender').value, selectedColor('profile'));
 });

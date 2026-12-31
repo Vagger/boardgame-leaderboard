@@ -12,7 +12,7 @@ from google.auth.transport.requests import Request
 from google.oauth2 import id_token
 
 import database
-from validation import validate, valid_avatar
+from validation import validate, valid_avatar, valid_color
 
 bp = Blueprint('accounts', __name__)
 COOKIE = '__Host-tabletalk'
@@ -216,7 +216,7 @@ def create_league():
     return jsonify(leagueId=league['id']), 201
 
 
-def join_league(owner_id, league_id, user_id, gender=None, avatar_id=None, self_selected=False):
+def join_league(owner_id, league_id, user_id, gender=None, avatar_id=None, self_selected=False, color=None):
     value, league = owned_league(owner_id, league_id)
     league.setdefault('participants', [])
     league.setdefault('games', [])
@@ -234,6 +234,8 @@ def join_league(owner_id, league_id, user_id, gender=None, avatar_id=None, self_
         participant['gender'] = gender
     if avatar_id:
         participant['avatarId'] = avatar_id
+    if color is not None:
+        participant['color'] = color
     if self_selected:
         participant.pop('needsProfileSetup', None)
     elif user_id != owner_id:
@@ -263,9 +265,11 @@ def add_account_participant(league_id):
         abort(400, 'Choose a user and gender: male or female.')
     if not valid_avatar(body.get('avatarId')):
         abort(400, 'Choose an avatar from the available portraits.')
+    if 'color' in body and not valid_color(body['color']):
+        abort(400, 'Choose a favorite color from the palette.')
     with db():
         db().execute('BEGIN IMMEDIATE')
-        join_league(row['user_id'], league_id, body['userId'], body['gender'], body['avatarId'])
+        join_league(row['user_id'], league_id, body['userId'], body['gender'], body['avatarId'], color=body.get('color'))
     return jsonify(ok=True)
 
 
@@ -291,13 +295,15 @@ def accept_invite(token):
         abort(400, 'Choose your gender: male or female.')
     if not valid_avatar(body.get('avatarId')):
         abort(400, 'Choose your avatar before joining the league.')
+    if 'color' in body and not valid_color(body['color']):
+        abort(400, 'Choose a favorite color from the palette.')
     with db():
         db().execute('BEGIN IMMEDIATE')
         invite = db().execute('SELECT * FROM league_invites WHERE token_hash=? AND expires_at>?',
                               (database.digest(token), int(time.time()))).fetchone()
         if not invite:
             abort(404, 'This invitation is invalid or has expired. Ask the owner for a new link.')
-        join_league(invite['owner_id'], invite['league_id'], row['user_id'], body['gender'], body['avatarId'], self_selected=True)
+        join_league(invite['owner_id'], invite['league_id'], row['user_id'], body['gender'], body['avatarId'], self_selected=True, color=body.get('color'))
     return jsonify(ok=True)
 
 
@@ -319,6 +325,8 @@ def save_own_profile(league_id, require_avatar):
         abort(400, 'Choose your gender: male or female.')
     if (require_avatar or 'avatarId' in body) and not valid_avatar(body.get('avatarId')):
         abort(400, 'Choose an avatar from the available portraits.')
+    if 'color' in body and not valid_color(body['color']):
+        abort(400, 'Choose a favorite color from the palette.')
     owner_id = row['user_id']
     if league_id.startswith('shared:'):
         parts = league_id.split(':', 2)
@@ -339,6 +347,8 @@ def save_own_profile(league_id, require_avatar):
         participant['gender'] = body['gender']
         if 'avatarId' in body:
             participant['avatarId'] = body['avatarId']
+        if 'color' in body:
+            participant['color'] = body['color']
         if require_avatar:
             participant.pop('needsProfileSetup', None)
         database.store_leagues(db(), owner_id, value)

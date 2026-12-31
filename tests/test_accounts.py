@@ -387,3 +387,42 @@ class AccountTest(unittest.TestCase):
         owned = self.client.get('/api/data/leagues', base_url=ORIGIN).json
         owned['value'][0]['participants'][0]['avatarId'] = '../../bad'
         self.assertEqual(self.put(owner, 'leagues', owned['value'], owned['revision']).status_code, 400)
+
+    def test_members_choose_colors_and_preserve_them_across_profile_updates(self):
+        owner = self.login()
+        self.put(owner, 'leagues', LEAGUES)
+        guest = app.test_client()
+        member = self.login('color-member', guest)
+        token = self.post(owner, '/api/leagues/l/invites').json['url'].split('#invite=')[1]
+        accept = '/api/invites/'+token+'/accept'
+        profile = {'gender':'female','avatarId':'friend-6','color':'#f3c3c3'}
+        for color in ('red;bad', '#000000', None, [], 'url(https://example.com)'):
+            self.assertEqual(self.post(member, accept, {**profile, 'color':color}, guest).status_code, 400)
+        self.assertEqual(self.post(member, accept, profile, guest).status_code, 200)
+        shared = guest.get('/api/data/leagues', base_url=ORIGIN).json
+        self.assertEqual(shared['value'][0]['participants'][-1]['color'], '#f3c3c3')
+        update = '/api/leagues/shared:1:l/participant/profile'
+        self.assertEqual(self.post(member, update, {**profile, 'color':'#b7bdc7','participantId':'a'}, guest).status_code, 200)
+        saved = self.client.get('/api/data/leagues', base_url=ORIGIN).json
+        self.assertEqual(saved['value'][0]['participants'][-1]['color'], '#b7bdc7')
+        self.assertNotIn('color', saved['value'][0]['participants'][0])
+        self.assertEqual(self.put(member, 'leagues', shared['value'], shared['revision'], guest).status_code, 409)
+        self.assertEqual(self.post(owner, update, profile).status_code, 404)
+        self.assertEqual(self.post(member, update, {**profile,'color':'bad'}, guest).status_code, 400)
+        # Older clients that omit color preserve the saved favorite.
+        self.assertEqual(self.post(member, update, {'gender':'female','avatarId':'female-brown'}, guest).status_code, 200)
+        self.assertEqual(guest.get('/api/data/leagues', base_url=ORIGIN).json['value'][0]['participants'][-1]['color'], '#b7bdc7')
+        current = guest.get('/api/data/leagues', base_url=ORIGIN).json
+        current['value'][0]['participants'][-1]['color'] = '#f5d0ad'
+        self.assertEqual(self.put(member, 'leagues', current['value'], current['revision'], guest).status_code, 403)
+
+    def test_new_palette_colors_are_validated_in_saved_collections(self):
+        from validation import PARTICIPANT_COLORS
+        owner = self.login()
+        value = copy.deepcopy(LEAGUES)
+        for revision, color in enumerate(PARTICIPANT_COLORS):
+            value[0]['participants'][0]['color'] = color
+            self.assertEqual(self.put(owner, 'leagues', value, revision).status_code, 200)
+        self.assertEqual(self.client.get('/api/data/leagues', base_url=ORIGIN).json['value'], value)
+        value[0]['participants'][0]['color'] = 'red; background:url(bad)'
+        self.assertEqual(self.put(owner, 'leagues', value, len(PARTICIPANT_COLORS)).status_code, 400)
