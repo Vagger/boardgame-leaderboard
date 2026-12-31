@@ -14,7 +14,7 @@ Open http://localhost:8000. Use `python3 main.py --port 8080` for a different po
 
 ## Leagues
 
-On Overview, choose **Create league**, enter a name and an end date, then save. Leagues survive refresh; signed-in leagues also load on other devices. The end date includes the entire selected day in local time; past leagues display as ended. Click a league card to open its dedicated page and add named participants, choosing a gender (Male or Female) and an avatar from the portrait picker. Avatar choices follow the selected gender, with Shai-Hulud available to both. The picker includes classic portraits in four hair colors, five friend portraits based on the supplied group photo, and Shai-Hulud. Click or tap a participant’s current avatar to change it. Existing portrait appearances are preserved until changed. Names must be unique within a league; the same name can join different leagues. Ended leagues remain viewable, but cannot accept new participants. League games currently use manually entered points. BoardGameGeek search is disabled by default; its integration is retained for future use. Final league awards will be added in a subsequent step. Existing room players and games are unchanged.
+On Overview, choose **Create league**, enter a name and an end date, then save. Leagues survive refresh; signed-in leagues also load on other devices. The end date includes the entire selected day in local time; past leagues display as ended. Click a league card to open its dedicated page and add named participants, choosing a gender (Male or Female) and an avatar from the portrait picker. Avatar choices follow the selected gender, with Shai-Hulud available to both. The picker includes classic portraits in four hair colors, five friend portraits based on the supplied group photo, and Shai-Hulud. Click or tap a participant’s current avatar to change it. Existing portrait appearances are preserved until changed. Names must be unique within a league; the same name can join different leagues. Ended leagues remain viewable, but cannot accept new participants. League games can be found on BoardGameGeek and scored by complexity, or entered manually with custom points. Final league awards will be added in a subsequent step. Existing room players and games are unchanged.
 
 ## First round
 
@@ -97,11 +97,11 @@ node --test tests/scoring.test.cjs
 python3 -m unittest discover -s tests
 ```
 
-## BoardGameGeek league games (currently disabled)
+## BoardGameGeek league games
 
-BGG search is disabled by `BGG_SEARCH_ENABLED = false` in `docs/league-games.js`. Logging a league game opens manual name and points entry directly. Existing BGG results remain readable and count toward standings.
+BGG search is enabled in `docs/league-games.js`. The Python backend searches BGG XML API2 and fetches previews with complexity ratings. **Add custom game** remains available for manual name and points entry. The linked official **Powered by BGG** logo appears in the footer.
 
-To re-enable search, set `BGG_SEARCH_ENABLED` to `true` and serve the app with the Python backend configured below. GitHub Pages only hosts the static frontend and cannot run this backend. To enable BGG on a Pages deployment later, host the API separately, update the search URL in `docs/league-games.js`, and configure that API to allow requests from your site. Keep the API token on the server; never put it in static files.
+The production VPS serves the frontend and API together. A static-only host such as GitHub Pages cannot run this backend. Keep the API token on the server; never put it in static files.
 
 1. Register an application at https://boardgamegeek.com/using_the_xml_api and wait for approval.
 2. Copy `.env.example` to `.env` if the local file does not already exist. Set `BGG_API_TOKEN=your_approved_token` in `.env`. This file is ignored by git and is outside the served static directory. You can also set the `BGG_API_TOKEN` environment variable.
@@ -109,7 +109,7 @@ To re-enable search, set `BGG_SEARCH_ENABLED` to `true` and serve the app with t
 4. Search BGG, inspect matching games (description, year, player count, play time, complexity), and choose **This is our game**. More results are available with pagination.
 5. Select everyone who played, choose the winner from those participants, and save. Only the winner earns the BGG complexity rating in points; everyone’s participation is saved. Games without a complexity rating cannot be logged for points.
 
-Search requests go through the Python server to BGG's XML API2, including a fresh details lookup for each search. Search never substitutes mock or offline BGG results; **Add custom game** is available separately for manual logging. The token is never sent to the browser. Requests are spaced to avoid flooding BGG; rate limits, queued responses, unavailable service, and missing or rejected tokens show actionable messages. Token changes in `.env` are picked up on the next request.
+Search requests go through the Python server to BGG's XML API2, with successful title searches cached for 15 minutes and game-detail batches cached for 24 hours in worker memory (up to 8 MiB and 256 entries). Simultaneous identical requests share the lookup, and failed or queued responses are never cached. Cache entries expire or are cleared when the token changes or the worker restarts. Search never substitutes mock or offline BGG results; **Add custom game** is available separately for manual logging. The token is never sent to the browser. Requests are spaced to avoid flooding BGG; rate limits, queued responses, unavailable service, and missing or rejected tokens show actionable messages. Token changes in `.env` are picked up on the next request.
 
 League game history stores BGG's ID, title, and the exact complexity value at logging time, plus the played date, winner and all participants. Later rating changes do not change previously awarded points. Dates must be within the league's lifetime and no later than today. After the end date, no new logs are accepted, even for past dates. Equal point totals share a displayed rank. Storage follows the current mode: signed-in accounts use SQLite; signed-out use stays in this browser.
 

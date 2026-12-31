@@ -11,6 +11,12 @@ DETAILS = '''<items><item id="13" type="boardgame"><name type="primary" value="C
 
 
 class BGGTest(unittest.TestCase):
+    def setUp(self):
+        bgg._cache.clear()
+        bgg._cache_bytes = 0
+        bgg._cache_token = None
+        bgg._last_request = 0.0
+
     @patch('bgg.request_xml')
     def test_search_enriches_and_deduplicates(self, request):
         request.side_effect = [ET.fromstring(SEARCH), ET.fromstring(DETAILS)]
@@ -57,6 +63,8 @@ class BGGTest(unittest.TestCase):
         self.assertEqual(request.get_header('Authorization'), 'Bearer test-only-not-a-real-token')
         self.assertTrue(request.full_url.startswith('https://boardgamegeek.com/xmlapi2/search?'))
         for status in (401, 429, 503):
+            bgg._cache.clear()
+            bgg._cache_bytes = 0
             fetch.side_effect = HTTPError('https://boardgamegeek.com', status, 'Error', {}, io.BytesIO())
             with self.assertRaises(bgg.BGGError) as error:
                 bgg.request_xml('search', query='Catan')
@@ -78,6 +86,53 @@ class BGGTest(unittest.TestCase):
         response.read.return_value = b'not xml'
         with self.assertRaisesRegex(bgg.BGGError, 'unreadable'):
             bgg.request_xml('search', query='Catan')
+
+    @patch('bgg.time.sleep')
+    @patch('bgg.time.monotonic', return_value=100)
+    @patch('bgg.token', return_value='test-only')
+    @patch('bgg.urlopen')
+    def test_cache_reuses_results_expires_and_returns_independent_xml(self, fetch, token, now, sleep):
+        response = fetch.return_value.__enter__.return_value
+        response.status = 200
+        response.read.return_value = b'<items><item id="13"/></items>'
+        first = bgg.request_xml('search', query='Catan')
+        first.clear()
+        self.assertEqual(bgg.request_xml('search', query='Catan').find('item').get('id'), '13')
+        self.assertEqual(fetch.call_count, 1)
+        now.return_value = 100 + bgg.SEARCH_CACHE_SECONDS
+        bgg.request_xml('search', query='Catan')
+        self.assertEqual(fetch.call_count, 2)
+        bgg.request_xml('thing', id='13', stats=1)
+        now.return_value += bgg.SEARCH_CACHE_SECONDS
+        bgg.request_xml('thing', stats=1, id='13')
+        self.assertEqual(fetch.call_count, 3)
+        token.return_value = 'replacement-test-token'
+        bgg.request_xml('thing', id='13', stats=1)
+        self.assertEqual(fetch.call_count, 4)
+        now.return_value += bgg.DETAIL_CACHE_SECONDS
+        bgg.request_xml('thing', id='13', stats=1)
+        self.assertEqual(fetch.call_count, 5)
+
+    @patch('bgg.time.sleep')
+    @patch('bgg.token', return_value='test-only')
+    @patch('bgg.urlopen')
+    def test_cache_is_bounded_and_does_not_cache_upstream_errors(self, fetch, token, sleep):
+        response = fetch.return_value.__enter__.return_value
+        response.status = 202
+        for _ in range(2):
+            with self.assertRaises(bgg.BGGError):
+                bgg.request_xml('search', query='Catan')
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(len(bgg._cache), 0)
+        response.status = 200
+        response.read.return_value = b'<items/>'
+        with patch('bgg.CACHE_MAX_BYTES', 8), patch('bgg.CACHE_MAX_ENTRIES', 1):
+            bgg.request_xml('search', query='Catan')
+            bgg.request_xml('search', query='Azul')
+            self.assertEqual(len(bgg._cache), 1)
+            self.assertEqual(bgg._cache_bytes, 8)
+            bgg.request_xml('search', query='Catan')
+            self.assertEqual(fetch.call_count, 5)
 
     def test_invalid_complexity_and_untrusted_thumbnail(self):
         for weight in ('NaN', 'inf', '0', '6'):

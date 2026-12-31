@@ -6,7 +6,7 @@ const crypto = require('node:crypto');
 function app(initialStorage = {}) {
   const elements = new Map();
   const storage = new Map(Object.entries(initialStorage));
-  const context = vm.createContext({crypto, console, setTimeout, clearTimeout,
+  const context = vm.createContext({crypto, console, setTimeout, clearTimeout, AbortController,
     document: {getElementById(id) { if(!elements.has(id)) elements.set(id, {setAttribute(){},addEventListener(event, handler){this.listeners ||= {}; this.listeners[event] = handler;},classList:{add(){},remove(){},toggle(){}}}); return elements.get(id); }, querySelectorAll(){return [];}},
     localStorage: {getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},
   });
@@ -189,16 +189,47 @@ test('custom game source switches clear the previous game selection', () => {
   assert.equal(run(`document.getElementById('bgg-search-step').hidden`), true);
   run(`selectedBggGame={source:'custom',name:'Manual',points:2}; chooseGameSource('bgg')`);
   assert.equal(run(`selectedBggGame`), null);
-  assert.equal(run(`document.getElementById('custom-game-step').hidden`), false);
-  assert.equal(run(`gameSource`), 'custom');
-  assert.equal(run(`document.getElementById('game-source-options').hidden`), true);
+  assert.equal(run(`document.getElementById('custom-game-step').hidden`), true);
+  assert.equal(run(`gameSource`), 'bgg');
+  assert.equal(run(`document.getElementById('game-source-options').hidden`), false);
 });
 
-test('disabled BGG search never requests the backend', async () => {
+test('BGG search requests server previews and passes the chosen game to results', async () => {
+  const run = leagueGameSetup();
+  const calls = [];
+  run(`document.getElementById('league-result-form').reset=()=>{}`);
+  run.context.fetch = async (url, options) => {
+    calls.push([url, options]);
+    return {ok:true, json:async()=>({games:[{bggId:'13',name:'Catan',complexity:2.3217}],hasMore:true})};
+  };
+  run(`loggingLeagueId=leagues[0].id`);
+  await run(`searchBgg(' Catan & friends ')`);
+  assert.equal(calls[0][0], '/api/bgg/search?q=Catan%20%26%20friends&page=0');
+  assert.equal(run(`document.getElementById('bgg-next').hidden`), false);
+  assert.equal(run(`document.getElementById('bgg-search-submit').disabled`), false);
+  assert.match(run(`document.getElementById('bgg-results').innerHTML`), /Catan/);
+  run(`confirmBggGame('13')`);
+  assert.equal(run(`selectedBggGame.source`), 'bgg');
+  assert.equal(run(`selectedBggGame.complexity`), 2.3217);
+  assert.equal(run(`document.getElementById('league-result-step').hidden`), false);
+});
+
+test('BGG failures keep manual entry available and stale searches cannot replace new results', async () => {
   const run = app();
-  run(`globalThis.fetch = () => { throw Error('Unexpected backend request'); }`);
+  run.context.fetch = async () => ({ok:false,json:async()=>({error:'BGG is busy'})});
   await run(`searchBgg('Catan')`);
-  assert.equal(run(`gameSource`), 'custom');
+  assert.equal(run(`document.getElementById('bgg-search-status').textContent`), 'BGG is busy');
+  run(`chooseGameSource('custom')`);
+  assert.equal(run(`document.getElementById('custom-game-step').hidden`), false);
+  let resolveOld;
+  run.context.fetch = () => new Promise(resolve => { resolveOld=resolve; });
+  const old = run(`searchBgg('Old search')`);
+  run.context.fetch = async () => ({ok:true,json:async()=>({games:[],hasMore:false})});
+  await run(`searchBgg('New search')`);
+  resolveOld({ok:true,json:async()=>({games:[{name:'Old result'}],hasMore:true})});
+  await old;
+  assert.equal(run(`searchResults.length`), 0);
+  assert.equal(run(`document.getElementById('bgg-next').hidden`), true);
 });
 
 test('account saves commit only after server confirmation and never write local storage', async () => {

@@ -104,3 +104,14 @@ node --test tests/scoring.test.cjs
 
 Google verification is mocked in integration tests; a real browser sign-in must
 also be checked after the Google client ID is configured.
+
+## BoardGameGeek search
+
+Create a token for the approved application at https://boardgamegeek.com/applications.
+Set `BGG_API_TOKEN` in `/home/vaheek/tabletalk/config.env` (mode 600), then gracefully
+reload Gunicorn as described above. The token stays outside the release and static
+files. Verify `/api/bgg/search?q=Wingspan` returns real previews and complexity
+ratings. Search and detail responses are cached in the single worker for 15 minutes
+and 24 hours respectively, bounded to 8 MiB and 256 entries; reloads clear this cache.
+Manual game entry remains available. The footer uses BGG’s official logo from
+https://boardgamegeek.com/image/7779581, linked to BoardGameGeek.
