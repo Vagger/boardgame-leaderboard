@@ -38,6 +38,7 @@ def players(value):
         require(type(p.get('removed', False)) is bool)
         require(p.get('userId') is None or type(p['userId']) is int)
         require(p.get('sex') in (None, 'boy', 'girl'))
+        require(p.get('gender') in (None, 'male', 'female'))
         require(p.get('color') in (None, '#f6d7df', '#dcd8f5', '#cfe9e3', '#f8e4bc', '#d4e5f6', '#efd8c9', '#e3ebc9', '#f3d5ed'))
         require(p.get('hairColor') in (None, 'brown', 'blond', 'ginger', 'black'))
     return {p['id'] for p in value}

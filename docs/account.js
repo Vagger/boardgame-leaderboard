@@ -78,13 +78,30 @@
       $('sign-out').hidden = false;
       await loadData(); cloudWriter = write;
       accountActions = {
-        users:query => api('/api/users?q=' + encodeURIComponent(query)),
-        invite:id => api(`/api/leagues/${encodeURIComponent(id)}/invites`, {method:'POST', body:'{}'}),
-        addParticipant:async (id, userId, sex) => {
+        userId:sessionInfo.user.id,
+        createLeague:async (name, endDate) => {
           if (saving) throw Error('Wait for the current save to finish.');
           saving = true;
           try {
-            await api(`/api/leagues/${encodeURIComponent(id)}/participants`, {method:'POST', body:JSON.stringify({userId,sex})});
+            await api('/api/leagues', {method:'POST', body:JSON.stringify({name,endDate})});
+            await loadData(false);
+          } finally { saving = false; }
+        },
+        setGender:async (id, gender) => {
+          if (saving) throw Error('Wait for the current save to finish.');
+          saving = true;
+          try {
+            await api(`/api/leagues/${encodeURIComponent(id)}/participant/gender`, {method:'POST', body:JSON.stringify({gender})});
+            await loadData(false);
+          } finally { saving = false; }
+        },
+        users:query => api('/api/users?q=' + encodeURIComponent(query)),
+        invite:id => api(`/api/leagues/${encodeURIComponent(id)}/invites`, {method:'POST', body:'{}'}),
+        addParticipant:async (id, userId, gender) => {
+          if (saving) throw Error('Wait for the current save to finish.');
+          saving = true;
+          try {
+            await api(`/api/leagues/${encodeURIComponent(id)}/participants`, {method:'POST', body:JSON.stringify({userId,gender})});
             await loadData(false);
           } finally { saving = false; }
         }
@@ -92,16 +109,26 @@
       render();
       if (inviteToken) {
         status.textContent = 'You have a league invitation. Join to add yourself and see the league on your dashboard.';
+        const invitation = document.createElement('form');
+        invitation.className = 'league-invitation';
+        const label = document.createElement('label');
+        label.htmlFor = 'invite-gender'; label.textContent = 'Gender';
+        const gender = document.createElement('select');
+        gender.id = 'invite-gender'; gender.required = true;
+        gender.innerHTML = '<option value="" disabled selected>Choose male or female</option><option value="male">Male</option><option value="female">Female</option>';
         const join = document.createElement('button');
-        join.type = 'button'; join.className = 'button primary'; join.textContent = 'Accept league invitation';
-        $('account-panel').appendChild(join);
-        join.onclick = async () => {
+        join.type = 'submit'; join.className = 'button primary'; join.textContent = 'Accept league invitation';
+        invitation.append(label, gender, join);
+        $('account-panel').appendChild(invitation);
+        invitation.onsubmit = async event => {
+          event.preventDefault();
+          if (!invitation.reportValidity()) return;
           if (saving) { toast('Wait for the current save to finish.'); return; }
           saving = true; join.disabled = true;
           try {
-            await api(`/api/invites/${encodeURIComponent(inviteToken)}/accept`, {method:'POST', body:'{}'});
+            await api(`/api/invites/${encodeURIComponent(inviteToken)}/accept`, {method:'POST', body:JSON.stringify({gender:gender.value})});
             await loadData(); history.replaceState(null, '', location.pathname + location.search);
-            join.remove(); status.textContent = 'Invitation accepted. The league is on your dashboard.';
+            invitation.remove(); status.textContent = 'Invitation accepted. The league is on your dashboard.';
             toast('You joined the league.');
           } catch (error) { toast(error.message); join.disabled = false; }
           finally { saving = false; }

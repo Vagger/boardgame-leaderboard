@@ -47,6 +47,7 @@ button.league-card{width:100%;text-align:left;background:#fffefa;color:inherit}b
 
 .account-panel{margin-top:20px;padding:18px;display:flex;align-items:center;flex-wrap:wrap;gap:14px}
 .account-panel p{flex:1 1 260px;font-size:12px;line-height:1.6;margin:0}
+.league-invitation{flex:1 1 100%;display:grid;gap:8px;max-width:360px}
 .account-actions{display:flex;flex-wrap:wrap;gap:10px}
 .account-loading main>:not(header):not(#account-panel){visibility:hidden}
 

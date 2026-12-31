@@ -67,7 +67,16 @@ def new_session(db, user_id=None):
 def own_collection(db, user_id, kind):
     row = db.execute('SELECT revision, payload FROM collections WHERE user_id=? AND kind=?',
                      (user_id, kind)).fetchone()
-    return {'revision': row['revision'], 'value': json.loads(row['payload'])} if row else {'revision': 0, 'value': json.loads(json.dumps(EMPTY[kind]))}
+    result = {'revision': row['revision'], 'value': json.loads(row['payload'])} if row else {'revision': 0, 'value': json.loads(json.dumps(EMPTY[kind]))}
+    # Normalize old snapshots on read; the next save persists the new field.
+    groups = [result['value']['players']] if kind == 'room' else [l.get('participants', []) for l in result['value']]
+    for group in groups:
+        for participant in group:
+            if 'sex' in participant:
+                legacy = participant.pop('sex')
+                if 'gender' not in participant and legacy in ('boy', 'girl'):
+                    participant['gender'] = {'boy': 'male', 'girl': 'female'}[legacy]
+    return result
 
 
 def read_collection(db, user_id, kind):

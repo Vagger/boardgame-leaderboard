@@ -181,7 +181,42 @@ def owned_league(user_id, league_id):
     return value, league
 
 
-def join_league(owner_id, league_id, user_id, sex=None):
+@bp.post('/api/leagues')
+def create_league():
+    row = session(required=True)
+    check_csrf(row)
+    body = request.get_json()
+    if not isinstance(body, dict):
+        abort(400, 'Enter a league name and end date.')
+    name = body.get('name')
+    if not isinstance(name, str) or not 0 < len(name.strip()) <= 80:
+        abort(400, 'Enter a league name of up to 80 characters.')
+    league = {'id': secrets.token_urlsafe(16), 'name': name.strip(),
+              'endDate': body.get('endDate'), 'createdAt': int(time.time() * 1000),
+              'participants': [], 'games': []}
+    try:
+        validate('leagues', [league])
+    except (ValueError, TypeError):
+        abort(400, 'Choose a valid end date of today or later.')
+    if league['endDate'] < date.today().isoformat():
+        abort(400, 'Choose an end date of today or later.')
+    with db():
+        db().execute('BEGIN IMMEDIATE')
+        value = database.own_collection(db(), row['user_id'], 'leagues')['value']
+        if len(value) >= 1000:
+            abort(400, 'Your account has reached its league limit.')
+        user = db().execute('SELECT name FROM users WHERE id=?', (row['user_id'],)).fetchone()
+        participant = {'id': secrets.token_urlsafe(16), 'name': user['name'],
+                       'userId': row['user_id'], 'color': '#cfe9e3', 'hairColor': 'brown'}
+        league['participants'].append(participant)
+        value.append(league)
+        db().execute('INSERT INTO league_members VALUES (?, ?, ?, ?)',
+                     (row['user_id'], league['id'], row['user_id'], participant['id']))
+        database.store_leagues(db(), row['user_id'], value)
+    return jsonify(leagueId=league['id']), 201
+
+
+def join_league(owner_id, league_id, user_id, gender=None):
     value, league = owned_league(owner_id, league_id)
     league.setdefault('participants', [])
     league.setdefault('games', [])
@@ -194,9 +229,9 @@ def join_league(owner_id, league_id, user_id, sex=None):
             abort(404, 'User not found.')
         participant = {'id': secrets.token_urlsafe(16), 'name': user['name'], 'userId': user_id,
                        'color': '#cfe9e3', 'hairColor': 'brown'}
-        if sex:
-            participant['sex'] = sex
         league['participants'].append(participant)
+    if gender:
+        participant['gender'] = gender
     db().execute('INSERT OR REPLACE INTO league_members VALUES (?, ?, ?, ?)',
                  (owner_id, league_id, user_id, participant['id']))
     database.store_leagues(db(), owner_id, value)
@@ -218,11 +253,11 @@ def add_account_participant(league_id):
     row = session(required=True)
     check_csrf(row)
     body = request.get_json()
-    if not isinstance(body, dict) or type(body.get('userId')) is not int or body.get('sex') not in ('boy', 'girl'):
-        abort(400, 'Choose a user and avatar.')
+    if not isinstance(body, dict) or type(body.get('userId')) is not int or body.get('gender') not in ('male', 'female'):
+        abort(400, 'Choose a user and gender: male or female.')
     with db():
         db().execute('BEGIN IMMEDIATE')
-        join_league(row['user_id'], league_id, body['userId'], body['sex'])
+        join_league(row['user_id'], league_id, body['userId'], body['gender'])
     return jsonify(ok=True)
 
 
@@ -243,11 +278,43 @@ def create_invite(league_id):
 def accept_invite(token):
     row = session(required=True)
     check_csrf(row)
+    body = request.get_json()
+    if not isinstance(body, dict) or body.get('gender') not in ('male', 'female'):
+        abort(400, 'Choose your gender: male or female.')
     with db():
         db().execute('BEGIN IMMEDIATE')
         invite = db().execute('SELECT * FROM league_invites WHERE token_hash=? AND expires_at>?',
                               (database.digest(token), int(time.time()))).fetchone()
         if not invite:
             abort(404, 'This invitation is invalid or has expired. Ask the owner for a new link.')
-        join_league(invite['owner_id'], invite['league_id'], row['user_id'])
+        join_league(invite['owner_id'], invite['league_id'], row['user_id'], body['gender'])
+    return jsonify(ok=True)
+
+
+@bp.post('/api/leagues/<league_id>/participant/gender')
+def update_own_gender(league_id):
+    row = session(required=True)
+    check_csrf(row)
+    body = request.get_json()
+    if not isinstance(body, dict) or body.get('gender') not in ('male', 'female'):
+        abort(400, 'Choose your gender: male or female.')
+    owner_id = row['user_id']
+    if league_id.startswith('shared:'):
+        parts = league_id.split(':', 2)
+        if len(parts) != 3 or not parts[1].isdigit():
+            abort(404, 'League not found.')
+        owner_id, league_id = parts[1], parts[2]
+    with db():
+        db().execute('BEGIN IMMEDIATE')
+        member = db().execute('SELECT participant_id FROM league_members WHERE owner_id=? AND league_id=? AND user_id=?',
+                              (owner_id, league_id, row['user_id'])).fetchone()
+        if not member:
+            abort(404, 'League membership not found.')
+        value, league = owned_league(owner_id, league_id)
+        participant = next((p for p in league.get('participants', [])
+                            if p['id'] == member['participant_id'] and p.get('userId') == row['user_id'] and not p.get('removed')), None)
+        if participant is None:
+            abort(404, 'League membership not found.')
+        participant['gender'] = body['gender']
+        database.store_leagues(db(), owner_id, value)
     return jsonify(ok=True)

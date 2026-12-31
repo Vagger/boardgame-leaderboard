@@ -49,11 +49,11 @@ test('failed storage leaves leagues unchanged and reports the failure', () => {
 test('league participants are isolated, persisted, and unique within each league', () => {
   const run = app();
   run(`createLeague('One', '9999-12-31'); createLeague('Two', '9999-12-31')`);
-  assert.equal(run(`addParticipant(leagues[0].id, '  Alex Smith  ', 'boy')`), '');
+  assert.equal(run(`addParticipant(leagues[0].id, '  Alex Smith  ', 'male')`), '');
   assert.equal(run(`leagues[0].participants[0].name`), 'Alex Smith');
   assert.equal(run(`leagues[1].participants.length`), 0);
-  assert.notEqual(run(`addParticipant(leagues[0].id, 'alex smith', 'boy')`), '');
-  assert.equal(run(`addParticipant(leagues[1].id, 'Alex Smith', 'boy')`), '');
+  assert.notEqual(run(`addParticipant(leagues[0].id, 'alex smith', 'male')`), '');
+  assert.equal(run(`addParticipant(leagues[1].id, 'Alex Smith', 'male')`), '');
   assert.equal(run(`JSON.parse(localStorage.getItem(LEAGUES_KEY))[1].participants[0].name`), 'Alex Smith');
   assert.equal(run(`state.players.length`), 0);
   run(`openLeaguePage(leagues[0].id)`);
@@ -64,49 +64,51 @@ test('league participants are isolated, persisted, and unique within each league
 test('ended leagues and unavailable storage reject participant changes', () => {
   const run = app();
   run(`createLeague('One', '9999-12-31')`);
-  assert.notEqual(run(`addParticipant(leagues[0].id, ' ', 'boy')`), '');
+  assert.notEqual(run(`addParticipant(leagues[0].id, ' ', 'male')`), '');
   run(`leagues[0].endDate = '2000-01-01'`);
-  assert.match(run(`addParticipant(leagues[0].id, 'Alex', 'boy')`), /ended/);
+  assert.match(run(`addParticipant(leagues[0].id, 'Alex', 'male')`), /ended/);
   run(`leagues[0].endDate = '9999-12-31'; localStorage.setItem = () => { throw Error('Full'); }`);
-  assert.match(run(`addParticipant(leagues[0].id, 'Alex', 'boy')`), /Could not save/);
+  assert.match(run(`addParticipant(leagues[0].id, 'Alex', 'male')`), /Could not save/);
   assert.equal(run(`leagues[0].participants.length`), 0);
 });
 
-test('participant sex is required, saved, and determines the default avatar', () => {
+test('participant gender is required, saved, and determines the default avatar', () => {
   const run = app();
   run(`createLeague('One', '9999-12-31')`);
-  assert.match(run(`addParticipant(leagues[0].id, 'Alex')`), /Choose boy or girl/);
-  assert.equal(run(`addParticipant(leagues[0].id, 'Alex', 'girl')`), '');
-  assert.equal(run(`JSON.parse(localStorage.getItem(LEAGUES_KEY))[0].participants[0].sex`), 'girl');
-  assert.match(run(`avatar(leagues[0].participants[0])`), /Girl avatar/);
-  run(`setParticipantSex(leagues[0].id, leagues[0].participants[0].id, 'boy')`);
-  assert.match(run(`avatar(leagues[0].participants[0])`), /Boy avatar/);
-  assert.equal(run(`JSON.parse(localStorage.getItem(LEAGUES_KEY))[0].participants[0].sex`), 'boy');
+  assert.match(run(`addParticipant(leagues[0].id, 'Alex')`), /Choose male or female/);
+  assert.equal(run(`addParticipant(leagues[0].id, 'Alex', 'female')`), '');
+  assert.equal(run(`JSON.parse(localStorage.getItem(LEAGUES_KEY))[0].participants[0].gender`), 'female');
+  assert.match(run(`avatar(leagues[0].participants[0])`), /Female avatar/);
+  run(`setParticipantGender(leagues[0].id, leagues[0].participants[0].id, 'male')`);
+  assert.match(run(`avatar(leagues[0].participants[0])`), /Male avatar/);
+  assert.equal(run(`JSON.parse(localStorage.getItem(LEAGUES_KEY))[0].participants[0].gender`), 'male');
   assert.match(run(`avatar({id:'legacy',name:'Alex Smith'})`), /AS/);
 });
 
 test('pastel colors stay saved when avatars change and existing participants get migrated', () => {
   const run = app();
-  run(`createLeague('One','9999-12-31'); addParticipant(leagues[0].id,'Alex','girl')`);
+  run(`createLeague('One','9999-12-31'); addParticipant(leagues[0].id,'Alex','female')`);
   const color = run(`leagues[0].participants[0].color`);
   assert.equal(run(`PASTEL_COLORS.includes(leagues[0].participants[0].color)`), true);
-  run(`setParticipantSex(leagues[0].id,leagues[0].participants[0].id,'boy')`);
+  run(`setParticipantGender(leagues[0].id,leagues[0].participants[0].id,'male')`);
   assert.equal(run(`leagues[0].participants[0].color`), color);
   assert.match(run(`avatar(leagues[0].participants[0])`), /avatars\/boy-90s-hair.png/);
   const saved = run(`localStorage.getItem(LEAGUES_KEY)`);
   assert.equal(app({'tabletalk.leagues.v1':saved})(`leagues[0].participants[0].color`), color);
   const legacy = JSON.stringify([{id:'l',name:'Legacy',endDate:'9999-12-31',participants:[{id:'p',name:'Sam',sex:'girl'}]}]);
   const migrated = app({'tabletalk.leagues.v1':legacy});
+  assert.equal(migrated(`leagues[0].participants[0].gender`), 'female');
+  assert.equal(migrated(`'sex' in leagues[0].participants[0]`), false);
   assert.equal(migrated(`PASTEL_COLORS.includes(leagues[0].participants[0].color)`), true);
   assert.equal(migrated(`JSON.parse(localStorage.getItem(LEAGUES_KEY))[0].participants[0].color === leagues[0].participants[0].color`), true);
 });
 
 test('hair colors persist across reloads and avatar changes, including migrated participants', () => {
   const run = app();
-  run(`createLeague('One','9999-12-31'); addParticipant(leagues[0].id,'Alex','girl')`);
+  run(`createLeague('One','9999-12-31'); addParticipant(leagues[0].id,'Alex','female')`);
   const hair = run(`leagues[0].participants[0].hairColor`);
   assert.equal(run(`HAIR_COLORS.includes(leagues[0].participants[0].hairColor)`), true);
-  run(`setParticipantSex(leagues[0].id,leagues[0].participants[0].id,'boy')`);
+  run(`setParticipantGender(leagues[0].id,leagues[0].participants[0].id,'male')`);
   assert.equal(run(`leagues[0].participants[0].hairColor`), hair);
   const saved = run(`localStorage.getItem(LEAGUES_KEY)`);
   assert.equal(app({'tabletalk.leagues.v1':saved})(`leagues[0].participants[0].hairColor`), hair);
@@ -119,7 +121,7 @@ test('hair colors persist across reloads and avatar changes, including migrated 
 
 function leagueGameSetup() {
   const run = app();
-  run(`createLeague('League','9999-12-31'); createLeague('Other','9999-12-31'); addParticipant(leagues[0].id,'Alex','boy'); addParticipant(leagues[0].id,'Sam','girl'); addParticipant(leagues[0].id,'Riley','girl');`);
+  run(`createLeague('League','9999-12-31'); createLeague('Other','9999-12-31'); addParticipant(leagues[0].id,'Alex','male'); addParticipant(leagues[0].id,'Sam','female'); addParticipant(leagues[0].id,'Riley','female');`);
   run(`const fixtureGame = {bggId:'13',name:'Catan',complexity:2.3217}; const fixtureIds = leagues[0].participants.slice(0,2).map(p=>p.id);`);
   return run;
 }
@@ -206,7 +208,7 @@ test('account saves commit only after server confirmation and never write local 
   assert.equal(run(`leagues.length`), 1);
   assert.equal(run(`localStorage.getItem(LEAGUES_KEY)`), null);
   run(`cloudWriter = async () => { throw Error('Server unavailable'); };`);
-  assert.equal(await run(`addParticipant(leagues[0].id,'Alex','boy')`), 'Server unavailable');
+  assert.equal(await run(`addParticipant(leagues[0].id,'Alex','male')`), 'Server unavailable');
   assert.equal(run(`leagues[0].participants.length`), 0);
   assert.equal(await run(`save({players:[{id:'x',name:'X'}],games:[]})`), false);
   assert.equal(run(`state.players.length`), 0);
@@ -226,11 +228,11 @@ test('signed-in startup loads the account, preserves guest data, and writes revi
   await vm.runInContext(fs.readFileSync('docs/account.js','utf8'), run.context);
   assert.equal(run(`state.players.length`), 0);
   assert.equal(run(`document.getElementById('import-browser').hidden`), false);
-  assert.equal(await run(`createLeague('Cloud','9999-12-31')`), '');
+  assert.equal(await run(`save({players:[{id:'p',name:'Saved'}],games:[],demo:false})`), true);
   const last = calls.at(-1);
-  assert.equal(last[0], '/api/data/leagues');
+  assert.equal(last[0], '/api/data/room');
   assert.equal(last[1].headers['X-CSRF-Token'], 'csrf');
-  assert.equal(JSON.parse(last[1].body).revision, 2);
+  assert.equal(JSON.parse(last[1].body).revision, 4);
   assert.equal(JSON.parse(run.storage.get('tabletalk.v1')).players[0].name, 'Guest');
   assert.equal(run.storage.has('tabletalk.leagues.v1'), false);
 });
@@ -267,7 +269,7 @@ test('shared league management is blocked and failed removals preserve data', as
   assert.equal(run(`leagues.length`), 2);
   run(`leagues[0].readOnly = true`);
   assert.match(run(`removeLeagueItem(leagues[0].id,'league')`), /owner/);
-  assert.match(run(`addParticipant(leagues[0].id,'Other','girl')`), /owner/);
+  assert.match(run(`addParticipant(leagues[0].id,'Other','female')`), /owner/);
   assert.match(run(`recordLeagueGame(leagues[0].id,{source:'custom',name:'Cards',points:3},fixtureIds,fixtureIds[0],localDate())`), /owner/);
 });
 
@@ -284,16 +286,20 @@ test('league removals first show a confirmation and explain preserved history', 
 
 test('invitation survives signed-in startup and acceptance reloads the dashboard', async () => {
   const run = app();
-  let join;
+  let invitation;
+  let chosenGender;
   run.context.location = {hash:'#invite=test-link',pathname:'/',search:''};
   run.context.URLSearchParams = URLSearchParams;
   run.context.history = {replaceState(){}};
   run.context.document.body = {classList:{add(){},remove(){}}};
-  run.context.document.createElement = () => ({remove(){}});
-  run.context.document.getElementById('account-panel').appendChild = button => {join = button;};
+  run.context.document.createElement = () => ({remove(){}, reportValidity(){return !!chosenGender.value;}, append(...children){this.children = children;}});
+  run.context.document.getElementById('account-panel').appendChild = form => {invitation = form; chosenGender = form.children[1];};
   let accepted = false;
-  run.context.fetch = async path => {
-    if (path === '/api/invites/test-link/accept') accepted = true;
+  run.context.fetch = async (path, options) => {
+    if (path === '/api/invites/test-link/accept') {
+      assert.equal(JSON.parse(options.body).gender, 'female');
+      accepted = true;
+    }
     const body = path === '/api/session' ? {user:{name:'Member'},csrf:'csrf'}
       : path === '/api/data/room' ? {revision:0,value:{players:[],games:[]}}
       : path === '/api/data/leagues' ? {revision:accepted ? 1 : 0,value:accepted ? [{id:'shared:1:l',name:'Joined league',endDate:'9999-12-31',participants:[],games:[],readOnly:true}] : []}
@@ -302,9 +308,67 @@ test('invitation survives signed-in startup and acceptance reloads the dashboard
   };
   await vm.runInContext(fs.readFileSync('docs/account.js','utf8'), run.context);
   assert.equal(accepted, false);
-  assert.equal(join.textContent, 'Accept league invitation');
-  await join.onclick();
+  assert.equal(invitation.children[0].textContent, 'Gender');
+  assert.equal(invitation.children[2].textContent, 'Accept league invitation');
+  await invitation.onsubmit({preventDefault(){}});
+  assert.equal(accepted, false);
+  chosenGender.value = 'female';
+  await invitation.onsubmit({preventDefault(){}});
   assert.equal(accepted, true);
   assert.equal(run(`leagues[0].name`), 'Joined league');
   assert.equal(run(`leagues[0].readOnly`), true);
+});
+
+test('shared members can edit only their own gender and failed saves preserve the choice', async () => {
+  const run = app();
+  run(`leagues = [{id:'shared:1:l',name:'League',endDate:'9999-12-31',readOnly:true,games:[],participants:[
+    {id:'self',name:'Me',userId:2,gender:'male'}, {id:'other',name:'Other',userId:3,gender:'female'}]}];
+    let genderCalls = 0;
+    accountActions = {userId:2, setGender:async (id, gender) => {genderCalls++; throw Error('Offline');}};
+    openLeaguePage(leagues[0].id);`);
+  const html = run(`document.getElementById('league-participants').innerHTML`);
+  assert.match(html, /data-participant-gender="self"/);
+  assert.doesNotMatch(html, /data-participant-gender="other"/);
+  await run(`setParticipantGender(leagues[0].id, 'other', 'male')`);
+  assert.equal(run(`genderCalls`), 0);
+  await run(`setParticipantGender(leagues[0].id, 'self', 'female')`);
+  assert.equal(run(`genderCalls`), 1);
+  assert.equal(run(`leagues[0].participants[0].gender`), 'male');
+  assert.equal(run(`document.getElementById('toast').textContent`), 'Offline');
+});
+
+test('signed-in league creation immediately loads the creator and preserves shared leagues', async () => {
+  const run = app();
+  run.context.document.body = {classList:{add(){},remove(){}}};
+  const shared = {id:'shared:2:other',name:'Shared',endDate:'9999-12-31',participants:[],games:[],readOnly:true};
+  const created = {id:'new',name:'Friday',endDate:'9999-12-31',participants:[{id:'creator',name:'Account',userId:1}],games:[]};
+  let saved = false;
+  let fail = false;
+  const calls = [];
+  run.context.fetch = async (path, options) => {
+    calls.push([path, options]);
+    if (path === '/api/leagues' && fail) return {ok:false,status:503,json:async()=>({error:'Unavailable'})};
+    if (path === '/api/leagues') {
+      assert.deepEqual(JSON.parse(options.body), {name:'Friday',endDate:'9999-12-31'});
+      assert.equal(options.headers['X-CSRF-Token'], 'csrf');
+      saved = true;
+    }
+    const body = path === '/api/session' ? {user:{id:1,name:'Account'},csrf:'csrf'}
+      : path === '/api/data/room' ? {revision:0,value:{players:[],games:[],demo:false}}
+      : path === '/api/data/leagues' ? {revision:saved ? 1 : 0,value:saved ? [created, shared] : [shared]}
+      : {leagueId:'new'};
+    return {ok:true,status:200,json:async()=>body};
+  };
+  await vm.runInContext(fs.readFileSync('docs/account.js','utf8'), run.context);
+  assert.equal(await run(`createLeague('  Friday  ','9999-12-31')`), '');
+  assert.equal(run(`leagues[0].participants[0].userId`), 1);
+  assert.equal(run(`leagues[1].id`), shared.id);
+  run(`openLeaguePage('new')`);
+  assert.match(run(`document.getElementById('league-participants').innerHTML`), /Account/);
+  assert.equal(run(`leagueRanking(leagues[0])[0].played`), 0);
+  fail = true;
+  assert.equal(await run(`createLeague('Friday','9999-12-31')`), 'Unavailable');
+  assert.equal(run(`leagues.length`), 2);
+  assert.equal(run(`localStorage.getItem(LEAGUES_KEY)`), null);
+  assert.equal(calls.some(([,options]) => options.method === 'PUT'), false);
 });

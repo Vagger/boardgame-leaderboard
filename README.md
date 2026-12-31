@@ -14,7 +14,7 @@ Open http://localhost:8000. Use `python3 main.py --port 8080` for a different po
 
 ## Leagues
 
-On Overview, choose **Create league**, enter a name and an end date, then save. Leagues survive refresh; signed-in leagues also load on other devices. The end date includes the entire selected day in local time; past leagues display as ended. Click a league card to open its dedicated page and add named participants, choosing boy or girl to assign a default 90s cartoon avatar. You can change this choice on their participant card. Each participant receives a random pastel color and hair color (brown, blond, ginger, or black) that stay saved across refreshes, including existing participants. Participants without a boy/girl choice keep their initials until a choice is made. Names must be unique within a league; the same name can join different leagues. Ended leagues remain viewable, but cannot accept new participants. League games currently use manually entered points. BoardGameGeek search is disabled by default; its integration is retained for future use. Final league awards will be added in a subsequent step. Existing room players and games are unchanged.
+On Overview, choose **Create league**, enter a name and an end date, then save. Leagues survive refresh; signed-in leagues also load on other devices. The end date includes the entire selected day in local time; past leagues display as ended. Click a league card to open its dedicated page and add named participants, choosing a gender (Male or Female) to assign a default 90s cartoon avatar. You can change this choice on their participant card. Each participant receives a random pastel color and hair color (brown, blond, ginger, or black) that stay saved across refreshes, including existing participants. Participants without a gender choice keep their initials until a choice is made. Names must be unique within a league; the same name can join different leagues. Ended leagues remain viewable, but cannot accept new participants. League games currently use manually entered points. BoardGameGeek search is disabled by default; its integration is retained for future use. Final league awards will be added in a subsequent step. Existing room players and games are unchanged.
 
 ## First round
 
@@ -46,6 +46,11 @@ backups, and restore steps. The original local server does not provide account A
 
 ## League management and invitations
 
+Creating a league while signed in automatically adds the creator's account as its
+first participant. They can choose their gender on their participant card and
+appear in standings and game result selection immediately. Browser-local leagues
+still use manually added participants because there is no signed-in account.
+
 Open a league to remove a participant, remove a logged game, or delete the entire
 league. Each action has a confirmation dialog. Removing a participant excludes them
 from standings and future games and revokes their account access, while preserving
@@ -57,10 +62,13 @@ existing accounts by display name. Select an account to add the league to that
 person’s dashboard, or enter a name to add someone without an account.
 
 Owners can select **Invite with a link** and copy a link valid for seven days.
-Recipients sign in and select **Accept league invitation** to join automatically as
+Recipients sign in, choose their **Gender** (**Male** or **Female**), and select
+**Accept league invitation** to join automatically as
 an account participant. Repeated acceptance does not duplicate active participants.
 Links can be used by multiple people; deleting the league invalidates its links.
-Members see updates on reload. Only owners can manage shared leagues.
+Members can change their own gender on their participant card while the league is active.
+Other league management remains with the owner. Members see updates on reload.
+Existing boy/girl avatar choices are preserved as Male/Female.
 
 The database migration creates membership and invitation tables automatically on
 startup; existing leagues stay with their owners.

@@ -22,10 +22,15 @@ let leagues = [];
 try {
   const saved = JSON.parse(localStorage.getItem(LEAGUES_KEY));
   if (saved !== null) {
-    if (!Array.isArray(saved) || !saved.every(l => typeof l.id === 'string' && typeof l.name === 'string' && validLeagueDate(l.endDate) && (l.participants === undefined || (Array.isArray(l.participants) && l.participants.every(p => typeof p.id === 'string' && typeof p.name === 'string' && (p.sex === undefined || ['boy','girl'].includes(p.sex))))))) throw Error('Invalid leagues');
+    if (!Array.isArray(saved) || !saved.every(l => typeof l.id === 'string' && typeof l.name === 'string' && validLeagueDate(l.endDate) && (l.participants === undefined || (Array.isArray(l.participants) && l.participants.every(p => typeof p.id === 'string' && typeof p.name === 'string' && (p.gender === undefined || ['male','female'].includes(p.gender)) && (p.sex === undefined || ['boy','girl'].includes(p.sex))))))) throw Error('Invalid leagues');
     if (!saved.every(l => l.games === undefined || (Array.isArray(l.games) && l.games.every(g => validStoredLeagueGame(g, l.participants || []))))) throw Error('Invalid league games');
     let appearanceAdded = false;
     leagues = saved.map(l => ({...l, games:l.games || [], participants:(l.participants || []).map(p => {
+      if ('sex' in p) {
+        appearanceAdded = true;
+        p = {...p, gender:p.gender || {boy:'male', girl:'female'}[p.sex]};
+        delete p.sex;
+      }
       if (PASTEL_COLORS.includes(p.color) && HAIR_COLORS.includes(p.hairColor)) return p;
       appearanceAdded = true;
       return {...p, color:PASTEL_COLORS.includes(p.color) ? p.color : randomPastel(), hairColor:HAIR_COLORS.includes(p.hairColor) ? p.hairColor : randomHairColor()};
@@ -70,6 +75,10 @@ function createLeague(name, endDate) {
   name = name.trim();
   if (!name || name.length > 80) return 'Enter a league name of up to 80 characters.';
   if (!validLeagueDate(endDate) || endDate < localDate()) return 'Choose an end date of today or later.';
+  if (accountActions) {
+    return accountActions.createLeague(name, endDate).then(() => '')
+      .catch(error => error.message || 'Could not save the league. Please try again.');
+  }
   const next = [...leagues, {id:uid(), name, endDate, participants:[], games:[], createdAt:Date.now()}];
   return persistCollection(LEAGUES_KEY, next, () => { leagues = next; }, 'Could not save the league. Browser storage is full or unavailable.');
 }
@@ -82,24 +91,33 @@ function openLeague() {
 let activeLeagueId = null;
 function activeLeague() { return leagues.find(l => l.id === activeLeagueId); }
 function openLeaguePage(id) { activeLeagueId = id; setView('league'); }
-function addParticipant(leagueId, name, sex) {
+function addParticipant(leagueId, name, gender) {
   const league = leagues.find(l => l.id === leagueId);
   if (!league) return 'Choose a league first.';
   if (league.readOnly) return 'Only the league owner can edit this league.';
   if (league.endDate < localDate()) return 'This league has ended. Participants can no longer be added.';
   name = name.trim();
   if (!name || name.length > 40) return 'Enter a participant name of up to 40 characters.';
-  if (!['boy','girl'].includes(sex)) return 'Choose boy or girl for the participant.';
+  if (!['male','female'].includes(gender)) return 'Choose male or female for the participant.';
   if (currentParticipants(league).some(p => p.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return 'That name is already in this league.';
-  const next = leagues.map(l => l.id === leagueId ? {...l, participants:[...l.participants, {id:uid(), name, sex, color:randomPastel(), hairColor:randomHairColor()}]} : l);
+  const next = leagues.map(l => l.id === leagueId ? {...l, participants:[...l.participants, {id:uid(), name, gender, color:randomPastel(), hairColor:randomHairColor()}]} : l);
   return persistCollection(LEAGUES_KEY, next, () => { leagues = next; }, 'Could not save the participant. Browser storage is full or unavailable.');
 }
-async function setParticipantSex(leagueId, participantId, sex) {
+async function setParticipantGender(leagueId, participantId, gender) {
   const league = leagues.find(l => l.id === leagueId);
-  if (!league || league.readOnly || league.endDate < localDate() || !league.participants.some(p => p.id === participantId) || !['boy','girl'].includes(sex)) return;
-  const next = leagues.map(l => l.id === leagueId ? {...l, participants:l.participants.map(p => p.id === participantId ? {...p, sex} : p)} : l);
+  const participant = league?.participants.find(p => p.id === participantId && !p.removed);
+  if (!league || league.endDate < localDate() || !participant || !canEditParticipantGender(league, participant) || !['male','female'].includes(gender)) return;
+  if (league.readOnly) {
+    try { await accountActions.setGender(leagueId, gender); }
+    catch (error) { toast(error.message); render(); }
+    return;
+  }
+  const next = leagues.map(l => l.id === leagueId ? {...l, participants:l.participants.map(p => p.id === participantId ? {...p, gender} : p)} : l);
   const error = await persistCollection(LEAGUES_KEY, next, () => { leagues = next; }, 'Could not save the avatar. Browser storage is full or unavailable.');
   if (error) { toast(error); render(); }
+}
+function canEditParticipantGender(league, participant) {
+  return !league.readOnly || !!(accountActions && participant.userId === accountActions.userId);
 }
 function openParticipant() {
   const league = activeLeague();
@@ -132,9 +150,9 @@ function ranking() {
   }).sort((a,b) => b.wins-a.wins || b.rate-a.rate || a.name.localeCompare(b.name));
 }
 function avatar(p, index = state.players.findIndex(x => x.id === p.id)) {
-  if (['boy','girl'].includes(p.sex)) {
+  if (['male','female'].includes(p.gender)) {
     const hairIndex = Math.max(0, HAIR_COLORS.indexOf(p.hairColor));
-    return `<span class="avatar participant-avatar" style="--participant-color:${participantColor(p)}"><span class="avatar-portrait" role="img" aria-label="${p.sex === 'boy' ? 'Boy' : 'Girl'} avatar with ${HAIR_COLORS[hairIndex]} hair" style="background-image:url('avatars/${p.sex}-90s-hair.png');--hair-position:${hairIndex * 100 / 3}%"></span></span>`;
+    return `<span class="avatar participant-avatar" style="--participant-color:${participantColor(p)}"><span class="avatar-portrait" role="img" aria-label="${p.gender === 'male' ? 'Male' : 'Female'} avatar with ${HAIR_COLORS[hairIndex]} hair" style="background-image:url('avatars/${p.gender === 'male' ? 'boy' : 'girl'}-90s-hair.png');--hair-position:${hairIndex * 100 / 3}%"></span></span>`;
   }
   const colors = [['#e8eddc','#738352'],['#f3e8dc','#ac8e67'],['#e5eaf1','#7a8ca5'],['#eee5ed','#a185a0'],['#e1ece7','#6b8c7b']];
   const c = colors[Math.max(0,index) % colors.length];
@@ -149,16 +167,16 @@ function render() {
   if (league) {
     const ended = league.endDate < localDate();
     const date = new Date(league.endDate + 'T12:00:00').toLocaleDateString(undefined,{month:'long',day:'numeric',year:'numeric'});
-    $('league-detail-date').textContent = `${ended ? 'Ended' : 'Runs through'} ${date} · ${ended ? 'League closed' : 'Active league'}${league.readOnly ? ' · Member · View only' : ''}`;
+    $('league-detail-date').textContent = `${ended ? 'Ended' : 'Runs through'} ${date} · ${ended ? 'League closed' : 'Active league'}${league.readOnly ? ' · Member' : ''}`;
     $('league-participant-count').textContent = `${currentParticipants(league).length} ${currentParticipants(league).length === 1 ? 'participant' : 'participants'}`;
     $('add-participant').hidden = ended || league.readOnly;
     $('delete-league').hidden = !!league.readOnly;
     $('invite-league').hidden = ended || !!league.readOnly;
     $('invite-league').textContent = accountActions ? 'Invite with a link' : 'Sign in to invite';
-    $('league-participants').innerHTML = currentParticipants(league).length ? currentParticipants(league).map((p,i) => `<div class="player-card league-participant-card" style="--participant-color:${participantColor(p)}"><div class="participant-heading">${avatar(p,i)}<h3>${escapeHTML(p.name)}</h3></div>${ended || league.readOnly ? '<p>League participant</p>' : `<label for="sex-${escapeHTML(p.id)}">Sex</label><select id="sex-${escapeHTML(p.id)}" data-participant-sex="${escapeHTML(p.id)}"><option value="" disabled ${!p.sex ? 'selected' : ''}>Choose boy or girl</option><option value="boy" ${p.sex === 'boy' ? 'selected' : ''}>Boy</option><option value="girl" ${p.sex === 'girl' ? 'selected' : ''}>Girl</option></select>`}${league.readOnly ? '' : `<button type="button" class="text-button danger" data-remove-participant="${escapeHTML(p.id)}">Remove participant</button>`}</div>`).join('') : '<div class="empty"><strong>Take the first seat.</strong>Add the people joining this league.</div>';
+    $('league-participants').innerHTML = currentParticipants(league).length ? currentParticipants(league).map((p,i) => `<div class="player-card league-participant-card" style="--participant-color:${participantColor(p)}"><div class="participant-heading">${avatar(p,i)}<h3>${escapeHTML(p.name)}</h3></div>${ended || !canEditParticipantGender(league, p) ? '<p>League participant</p>' : `<label for="gender-${escapeHTML(p.id)}">Gender</label><select id="gender-${escapeHTML(p.id)}" data-participant-gender="${escapeHTML(p.id)}"><option value="" disabled ${!p.gender ? 'selected' : ''}>Choose male or female</option><option value="male" ${p.gender === 'male' ? 'selected' : ''}>Male</option><option value="female" ${p.gender === 'female' ? 'selected' : ''}>Female</option></select>`}${league.readOnly ? '' : `<button type="button" class="text-button danger" data-remove-participant="${escapeHTML(p.id)}">Remove participant</button>`}</div>`).join('') : '<div class="empty"><strong>Take the first seat.</strong>Add the people joining this league.</div>';
   }
   document.querySelectorAll('[data-remove-participant]').forEach(b => b.addEventListener('click', () => confirmLeagueRemoval('participant', b.dataset.removeParticipant)));
-  document.querySelectorAll('[data-participant-sex]').forEach(s => s.addEventListener('change', () => setParticipantSex(activeLeagueId, s.dataset.participantSex, s.value)));
+  document.querySelectorAll('[data-participant-gender]').forEach(s => s.addEventListener('change', () => setParticipantGender(activeLeagueId, s.dataset.participantGender, s.value)));
   $('add-player').hidden = !!league;
   $('log-game').hidden = !!league && (league.readOnly || league.endDate < localDate());
   $('stats').hidden = !!league;
@@ -219,9 +237,9 @@ $('participant-form').addEventListener('submit', async e => {
   e.preventDefault();
   let error;
   if (selectedParticipantUser && accountActions) {
-    try { await accountActions.addParticipant(activeLeagueId, selectedParticipantUser.id, $('participant-sex').value); error = ''; }
+    try { await accountActions.addParticipant(activeLeagueId, selectedParticipantUser.id, $('participant-gender').value); error = ''; }
     catch (failure) { error = failure.message; }
-  } else error = await addParticipant(activeLeagueId, $('participant-name').value, $('participant-sex').value);
+  } else error = await addParticipant(activeLeagueId, $('participant-name').value, $('participant-gender').value);
   $('participant-error').textContent = error;
   if (!error) { $('participant-dialog').close(); toast('Participant added to the league.'); }
 });
