@@ -18,6 +18,7 @@ const HAIR_COLORS = ['brown','blond','ginger','black'];
 const AVATAR_OPTIONS = [
   ...['male','female'].flatMap(gender => HAIR_COLORS.map(hair => ({id:`${gender}-${hair}`, label:`${gender === 'male' ? 'Male' : 'Female'} · ${hair}`, gender, hair}))),
   ...[1,2,3,4,5].map((i,index) => ({id:`friend-${i}`, label:['Portrait with upswept hair and stubble','Portrait with side-swept hair and a hoodie','Portrait with a full beard and gray sweater','Portrait with wavy hair and stubble','Portrait with a beard and green shirt'][index], gender:'male', file:`friend-${i}.png`})),
+  {id:'friend-6', label:'Portrait with long wavy dark hair and a black top', gender:'female', file:'friend-6.png'},
   {id:'shai-hulud', label:'Shai-Hulud', file:'shai-hulud.png'}
 ];
 const validAvatar = id => AVATAR_OPTIONS.some(a => a.id === id);

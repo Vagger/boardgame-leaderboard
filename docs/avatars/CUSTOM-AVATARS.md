@@ -33,3 +33,11 @@ ONLY the rightmost foreground friend in the green polo shirt: medium short tousl
 ### shai-hulud.png
 
 Shai-Hulud, the giant sandworm from Dune, rendered as a charming 1990s cartoon avatar: a recognizable eyeless ringed sand-colored worm, upright curved neck and enormous circular open maw with concentric fine ivory teeth. No human face, no added eyes, no arms, no clothes. Friendly goofy energy through a jaunty bend, suitable for the same avatar collection.
+
+## Additional female friend portrait
+
+`friend-6.png` uses the separately supplied photo of the smiling woman as the likeness reference, and `girl-90s.png` and `friend-3.png` as style references. Generated with the built-in image generation tool and a transparent background. It is available only in the female selection, with no visible caption.
+
+### Full prompt
+
+Use case: stylized-concept. Asset type: one square head-and-shoulders avatar cutout for a board game webapp. Input image 1 is ONLY the likeness reference: depict the smiling woman in the center, ignore other people, background, and watermark. Input images 2 and 3 are the existing avatar style references to match closely. Preserve the woman's recognizable facial proportions: long loose dark brown hair, side part swept back from her forehead, gentle natural waves at the ends, oval face, curved dark eyebrows, expressive dark eyes, broad warm toothy smile with softly rounded cheeks. Simple black crew-neck top as in the photo. Match the existing 1990s Saturday morning 2D cartoon style precisely: bold slightly irregular near-black ink outlines, playful angular simplification, huge expressive white-and-black eyes, warm natural skin colors, flat cel colors and very restrained shadows. Keep her an adult; no ponytail or scrunchie from the style reference. Centered straight-on bust, full head/hair and shoulders visible, consistent large head scale with the existing portraits, modest transparent padding all around. Single character only, square canvas. Genuinely transparent alpha background. No background shapes, frames, text, logos, watermark, gradients, 3D, or photorealism.

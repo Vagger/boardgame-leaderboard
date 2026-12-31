@@ -379,9 +379,9 @@ class AccountTest(unittest.TestCase):
         before = guest.get('/api/data/leagues', base_url=ORIGIN).json
         self.assertTrue(before['value'][0]['participants'][-1]['needsProfileSetup'])
         self.assertEqual(self.post(member, '/api/leagues/shared:1:l/participant/profile',
-                                   {'gender':'male','avatarId':'friend-5'}, guest).status_code, 200)
+                                   {'gender':'female','avatarId':'friend-6'}, guest).status_code, 200)
         saved = guest.get('/api/data/leagues', base_url=ORIGIN).json
-        self.assertEqual(saved['value'][0]['participants'][-1]['avatarId'], 'friend-5')
+        self.assertEqual(saved['value'][0]['participants'][-1]['avatarId'], 'friend-6')
         self.assertNotIn('needsProfileSetup', saved['value'][0]['participants'][-1])
         # Collections also reject arbitrary avatar paths, even for the owner.
         owned = self.client.get('/api/data/leagues', base_url=ORIGIN).json

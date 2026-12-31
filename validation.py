@@ -3,7 +3,7 @@ from datetime import date
 import math
 
 AVATAR_IDS = tuple(f'{gender}-{hair}' for gender in ('male', 'female')
-                   for hair in ('brown', 'blond', 'ginger', 'black')) + tuple(f'friend-{i}' for i in range(1, 6)) + ('shai-hulud',)
+                   for hair in ('brown', 'blond', 'ginger', 'black')) + tuple(f'friend-{i}' for i in range(1, 7)) + ('shai-hulud',)
 
 
 def valid_avatar(value):

@@ -496,7 +496,7 @@ test('avatar selection is required and the shared sandworm persists across gende
   const reloaded = app({'tabletalk.leagues.v1':run(`localStorage.getItem(LEAGUES_KEY)`)});
   assert.equal(reloaded(`leagues[0].participants[0].avatarId`), 'friend-4');
   assert.match(reloaded(`avatar(leagues[0].participants[0])`), /friend-4.png/);
-  assert.equal(run(`AVATAR_OPTIONS.length`), 14);
+  assert.equal(run(`AVATAR_OPTIONS.length`), 15);
   assert.equal((run(`avatarPicker('test', null, 'male')`).match(/type="radio"/g) || []).length, 10);
   for (const option of JSON.parse(run(`JSON.stringify(AVATAR_OPTIONS)`))) {
     if (option.file) assert.equal(fs.existsSync('docs/avatars/'+option.file), true);
@@ -528,10 +528,11 @@ test('avatar picker hides captions and filters portraits by gender with the sand
   const male = run(`avatarPicker('test', 'friend-3', 'male')`);
   const female = run(`avatarPicker('test', 'friend-3', 'female')`);
   assert.equal((male.match(/type="radio"/g) || []).length, 10);
-  assert.equal((female.match(/type="radio"/g) || []).length, 5);
+  assert.equal((female.match(/type="radio"/g) || []).length, 6);
   assert.match(male, /value="friend-3" required checked/);
-  assert.doesNotMatch(male, /value="female-/);
-  assert.doesNotMatch(female, /value="male-|value="friend-|checked/);
+  assert.doesNotMatch(male, /value="female-|value="friend-6"/);
+  assert.match(female, /value="friend-6"/);
+  assert.doesNotMatch(female, /value="male-|value="friend-[1-5]"|checked/);
   for (const html of [male, female]) {
     assert.match(html, /value="shai-hulud"/);
     assert.match(html, /aria-label=/);
@@ -546,7 +547,7 @@ test('changing gender clears incompatible avatar selection and keeps the shared 
   run.context.document.querySelectorAll = () => [{value:'friend-2'}];
   run.elements.get('participant-gender').value = 'female';
   run.elements.get('participant-gender').listeners.change();
-  assert.doesNotMatch(run.elements.get('participant-avatars').innerHTML, /friend-|checked/);
+  assert.doesNotMatch(run.elements.get('participant-avatars').innerHTML, /friend-[1-5]"|checked/);
   run.context.document.querySelectorAll = () => [{value:'shai-hulud'}];
   run.elements.get('profile-gender').value = 'female';
   run.elements.get('profile-gender').listeners.change();
