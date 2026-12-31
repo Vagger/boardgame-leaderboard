@@ -2,6 +2,13 @@
 from datetime import date
 import math
 
+AVATAR_IDS = tuple(f'{gender}-{hair}' for gender in ('male', 'female')
+                   for hair in ('brown', 'blond', 'ginger', 'black')) + tuple(f'friend-{i}' for i in range(1, 6)) + ('shai-hulud',)
+
+
+def valid_avatar(value):
+    return isinstance(value, str) and value in AVATAR_IDS
+
 
 def require(condition):
     if not condition:
@@ -39,6 +46,8 @@ def players(value):
         require(p.get('userId') is None or type(p['userId']) is int)
         require(p.get('sex') in (None, 'boy', 'girl'))
         require(p.get('gender') in (None, 'male', 'female'))
+        require(p.get('avatarId') is None or valid_avatar(p['avatarId']))
+        require(type(p.get('needsProfileSetup', False)) is bool)
         require(p.get('color') in (None, '#f6d7df', '#dcd8f5', '#cfe9e3', '#f8e4bc', '#d4e5f6', '#efd8c9', '#e3ebc9', '#f3d5ed'))
         require(p.get('hairColor') in (None, 'brown', 'blond', 'ginger', 'black'))
     return {p['id'] for p in value}

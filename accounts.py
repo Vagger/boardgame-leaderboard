@@ -12,7 +12,7 @@ from google.auth.transport.requests import Request
 from google.oauth2 import id_token
 
 import database
-from validation import validate
+from validation import validate, valid_avatar
 
 bp = Blueprint('accounts', __name__)
 COOKIE = '__Host-tabletalk'
@@ -216,7 +216,7 @@ def create_league():
     return jsonify(leagueId=league['id']), 201
 
 
-def join_league(owner_id, league_id, user_id, gender=None):
+def join_league(owner_id, league_id, user_id, gender=None, avatar_id=None, self_selected=False):
     value, league = owned_league(owner_id, league_id)
     league.setdefault('participants', [])
     league.setdefault('games', [])
@@ -232,6 +232,12 @@ def join_league(owner_id, league_id, user_id, gender=None):
         league['participants'].append(participant)
     if gender:
         participant['gender'] = gender
+    if avatar_id:
+        participant['avatarId'] = avatar_id
+    if self_selected:
+        participant.pop('needsProfileSetup', None)
+    elif user_id != owner_id:
+        participant['needsProfileSetup'] = True
     db().execute('INSERT OR REPLACE INTO league_members VALUES (?, ?, ?, ?)',
                  (owner_id, league_id, user_id, participant['id']))
     database.store_leagues(db(), owner_id, value)
@@ -255,9 +261,11 @@ def add_account_participant(league_id):
     body = request.get_json()
     if not isinstance(body, dict) or type(body.get('userId')) is not int or body.get('gender') not in ('male', 'female'):
         abort(400, 'Choose a user and gender: male or female.')
+    if not valid_avatar(body.get('avatarId')):
+        abort(400, 'Choose an avatar from the available portraits.')
     with db():
         db().execute('BEGIN IMMEDIATE')
-        join_league(row['user_id'], league_id, body['userId'], body['gender'])
+        join_league(row['user_id'], league_id, body['userId'], body['gender'], body['avatarId'])
     return jsonify(ok=True)
 
 
@@ -281,23 +289,36 @@ def accept_invite(token):
     body = request.get_json()
     if not isinstance(body, dict) or body.get('gender') not in ('male', 'female'):
         abort(400, 'Choose your gender: male or female.')
+    if not valid_avatar(body.get('avatarId')):
+        abort(400, 'Choose your avatar before joining the league.')
     with db():
         db().execute('BEGIN IMMEDIATE')
         invite = db().execute('SELECT * FROM league_invites WHERE token_hash=? AND expires_at>?',
                               (database.digest(token), int(time.time()))).fetchone()
         if not invite:
             abort(404, 'This invitation is invalid or has expired. Ask the owner for a new link.')
-        join_league(invite['owner_id'], invite['league_id'], row['user_id'], body['gender'])
+        join_league(invite['owner_id'], invite['league_id'], row['user_id'], body['gender'], body['avatarId'], self_selected=True)
     return jsonify(ok=True)
 
 
 @bp.post('/api/leagues/<league_id>/participant/gender')
 def update_own_gender(league_id):
+    return save_own_profile(league_id, require_avatar=False)
+
+
+@bp.post('/api/leagues/<league_id>/participant/profile')
+def update_own_profile(league_id):
+    return save_own_profile(league_id, require_avatar=True)
+
+
+def save_own_profile(league_id, require_avatar):
     row = session(required=True)
     check_csrf(row)
     body = request.get_json()
     if not isinstance(body, dict) or body.get('gender') not in ('male', 'female'):
         abort(400, 'Choose your gender: male or female.')
+    if (require_avatar or 'avatarId' in body) and not valid_avatar(body.get('avatarId')):
+        abort(400, 'Choose an avatar from the available portraits.')
     owner_id = row['user_id']
     if league_id.startswith('shared:'):
         parts = league_id.split(':', 2)
@@ -316,5 +337,9 @@ def update_own_gender(league_id):
         if participant is None:
             abort(404, 'League membership not found.')
         participant['gender'] = body['gender']
+        if 'avatarId' in body:
+            participant['avatarId'] = body['avatarId']
+        if require_avatar:
+            participant.pop('needsProfileSetup', None)
         database.store_leagues(db(), owner_id, value)
     return jsonify(ok=True)

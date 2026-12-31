@@ -24,3 +24,7 @@ Edit the supplied boy cartoon portrait into a horizontal sprite sheet with EXACT
 ### Girl hair prompt
 
 Edit the supplied girl cartoon portrait into a horizontal sprite sheet with EXACTLY FOUR equal square cells side by side, total aspect ratio 4:1, transparent background. Repeat the SAME portrait in each cell, exactly same size, centered at same position, same face, skin tone, coral shirt, mint scrunchie, ponytail hairstyle, expression and bold 90s cartoon style. Change ONLY hair color per cell: cell 1 dark espresso brown, cell 2 golden blond, cell 3 copper ginger, cell 4 deep blue-black. Preserve the whole portrait in each square cell with modest transparent padding. Each portrait must fit within its own cell, no overlaps. No borders, no labels, no text. Four horizontally aligned equal size square tiles.
+
+## Selectable custom portraits
+
+See [CUSTOM-AVATARS.md](CUSTOM-AVATARS.md) for the six new asset files, reference roles, and complete generation prompt set. All portraits are selected explicitly in the avatar picker; gender does not restrict the selection.

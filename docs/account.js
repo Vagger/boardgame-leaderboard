@@ -87,6 +87,14 @@
             await loadData(false);
           } finally { saving = false; }
         },
+        setProfile:async (id, gender, avatarId) => {
+          if (saving) throw Error('Wait for the current save to finish.');
+          saving = true;
+          try {
+            await api(`/api/leagues/${encodeURIComponent(id)}/participant/profile`, {method:'POST', body:JSON.stringify({gender,avatarId})});
+            await loadData(false);
+          } finally { saving = false; }
+        },
         setGender:async (id, gender) => {
           if (saving) throw Error('Wait for the current save to finish.');
           saving = true;
@@ -97,11 +105,11 @@
         },
         users:query => api('/api/users?q=' + encodeURIComponent(query)),
         invite:id => api(`/api/leagues/${encodeURIComponent(id)}/invites`, {method:'POST', body:'{}'}),
-        addParticipant:async (id, userId, gender) => {
+        addParticipant:async (id, userId, gender, avatarId) => {
           if (saving) throw Error('Wait for the current save to finish.');
           saving = true;
           try {
-            await api(`/api/leagues/${encodeURIComponent(id)}/participants`, {method:'POST', body:JSON.stringify({userId,gender})});
+            await api(`/api/leagues/${encodeURIComponent(id)}/participants`, {method:'POST', body:JSON.stringify({userId,gender,avatarId})});
             await loadData(false);
           } finally { saving = false; }
         }
@@ -116,9 +124,11 @@
         const gender = document.createElement('select');
         gender.id = 'invite-gender'; gender.required = true;
         gender.innerHTML = '<option value="" disabled selected>Choose male or female</option><option value="male">Male</option><option value="female">Female</option>';
+        const portraits = document.createElement('div');
+        portraits.innerHTML = avatarPicker('invite');
         const join = document.createElement('button');
         join.type = 'submit'; join.className = 'button primary'; join.textContent = 'Accept league invitation';
-        invitation.append(label, gender, join);
+        invitation.append(label, gender, portraits, join);
         $('account-panel').appendChild(invitation);
         invitation.onsubmit = async event => {
           event.preventDefault();
@@ -126,7 +136,7 @@
           if (saving) { toast('Wait for the current save to finish.'); return; }
           saving = true; join.disabled = true;
           try {
-            await api(`/api/invites/${encodeURIComponent(inviteToken)}/accept`, {method:'POST', body:JSON.stringify({gender:gender.value})});
+            await api(`/api/invites/${encodeURIComponent(inviteToken)}/accept`, {method:'POST', body:JSON.stringify({gender:gender.value,avatarId:selectedAvatar('invite')})});
             await loadData(); history.replaceState(null, '', location.pathname + location.search);
             invitation.remove(); status.textContent = 'Invitation accepted. The league is on your dashboard.';
             toast('You joined the league.');
@@ -135,7 +145,9 @@
         };
       }
       storageLabel('● Saved to your account');
-      document.body.classList.remove('account-loading'); return;
+      document.body.classList.remove('account-loading');
+      if (!inviteToken) promptMissingProfile();
+      return;
     }
     cloudWriter = null; document.body.classList.remove('account-loading');
     if (!sessionInfo.clientId) {

@@ -154,8 +154,8 @@ class AccountTest(unittest.TestCase):
         self.assertEqual(guest.post(path, base_url=ORIGIN).status_code, 401)
         member = self.login('member', guest)
         self.assertEqual(guest.post(path, base_url=ORIGIN).status_code, 403)
-        self.assertEqual(self.post(member, path, {'gender':'female'}, client=guest).status_code, 200)
-        self.assertEqual(self.post(member, path, {'gender':'female'}, client=guest).status_code, 200)
+        self.assertEqual(self.post(member, path, {'gender':'female', 'avatarId':'female-brown'}, client=guest).status_code, 200)
+        self.assertEqual(self.post(member, path, {'gender':'female', 'avatarId':'female-brown'}, client=guest).status_code, 200)
         shared = guest.get('/api/data/leagues', base_url=ORIGIN).json
         self.assertEqual(len(shared['value']), 1)
         self.assertTrue(shared['value'][0]['readOnly'])
@@ -174,11 +174,11 @@ class AccountTest(unittest.TestCase):
         member_leagues = guest.get('/api/data/leagues', base_url=ORIGIN).json['value']
         self.assertEqual([l['id'] for l in member_leagues], ['mine'])
         # Acceptance after removal creates one fresh active participant.
-        self.assertEqual(self.post(member, path, {'gender':'female'}, client=guest).status_code, 200)
+        self.assertEqual(self.post(member, path, {'gender':'female', 'avatarId':'female-brown'}, client=guest).status_code, 200)
         league = self.client.get('/api/data/leagues', base_url=ORIGIN).json
         self.assertEqual(sum(not p.get('removed') and p.get('userId') == member['user']['id'] for p in league['value'][0]['participants']), 1)
         self.assertEqual(self.put(owner, 'leagues', [], league['revision']).status_code, 200)
-        self.assertEqual(self.post(member, path, {'gender':'female'}, client=guest).status_code, 404)
+        self.assertEqual(self.post(member, path, {'gender':'female', 'avatarId':'female-brown'}, client=guest).status_code, 404)
         self.assertEqual(len(guest.get('/api/data/leagues', base_url=ORIGIN).json['value']), 1)
 
     def test_account_suggestions_addition_and_invite_expiry(self):
@@ -192,14 +192,14 @@ class AccountTest(unittest.TestCase):
         self.assertEqual(app.test_client().get('/api/users?q=Play', base_url=ORIGIN).status_code, 401)
         self.assertEqual(self.client.get('/api/users?q=P', base_url=ORIGIN).json['users'], [])
         path = '/api/leagues/l/participants'
-        self.assertEqual(self.post(owner, path, {'userId':member['user']['id'], 'gender':'female'}).status_code, 200)
+        self.assertEqual(self.post(owner, path, {'userId':member['user']['id'], 'gender':'female', 'avatarId':'female-brown'}).status_code, 200)
         self.assertEqual(len(other.get('/api/data/leagues', base_url=ORIGIN).json['value']), 1)
         # The owner's old revision must not overwrite a concurrently added member.
         self.assertEqual(self.put(owner, 'leagues', LEAGUES, 1).status_code, 409)
         token = self.post(owner, '/api/leagues/l/invites').json['url'].split('#invite=')[1]
         with database.connect(self.path) as db:
             db.execute('UPDATE league_invites SET expires_at=0')
-        self.assertEqual(self.post(member, '/api/invites/'+token+'/accept', {'gender':'male'}, client=other).status_code, 404)
+        self.assertEqual(self.post(member, '/api/invites/'+token+'/accept', {'gender':'male', 'avatarId':'male-brown'}, client=other).status_code, 404)
         saved = self.client.get('/api/data/leagues', base_url=ORIGIN).json
         forged = copy.deepcopy(saved['value'])
         forged[0]['participants'][0]['userId'] = member['user']['id']
@@ -215,16 +215,16 @@ class AccountTest(unittest.TestCase):
         for body in ({}, {'gender':'boy'}, {'gender':'other'}, {'gender':['male']}):
             self.assertEqual(self.post(member, path, body, guest).status_code, 400)
         self.assertEqual(guest.get('/api/data/leagues', base_url=ORIGIN).json['value'], [])
-        self.assertEqual(self.post(member, path, {'gender':'female'}, guest).status_code, 200)
+        self.assertEqual(self.post(member, path, {'gender':'female', 'avatarId':'female-brown'}, guest).status_code, 200)
         shared = guest.get('/api/data/leagues', base_url=ORIGIN).json
         linked = next(p for p in shared['value'][0]['participants'] if p.get('userId') == member['user']['id'])
         self.assertEqual(linked['gender'], 'female')
         update = '/api/leagues/shared:1:l/participant/gender'
         old = self.client.get('/api/data/leagues', base_url=ORIGIN).json
-        self.assertEqual(guest.post(update, base_url=ORIGIN, json={'gender':'male'}).status_code, 403)
+        self.assertEqual(guest.post(update, base_url=ORIGIN, json={'gender':'male', 'avatarId':'male-brown'}).status_code, 403)
         stranger = app.test_client()
         stranger_info = self.login('stranger', stranger)
-        self.assertEqual(self.post(stranger_info, update, {'gender':'male'}, stranger).status_code, 404)
+        self.assertEqual(self.post(stranger_info, update, {'gender':'male', 'avatarId':'male-brown'}, stranger).status_code, 404)
         self.assertEqual(self.post(member, update, {'gender':'girl'}, guest).status_code, 400)
         self.assertEqual(self.post(member, update, {'gender':'male', 'participantId':'a'}, guest).status_code, 200)
         current = self.client.get('/api/data/leagues', base_url=ORIGIN).json
@@ -237,7 +237,7 @@ class AccountTest(unittest.TestCase):
         self.assertEqual(guest.get('/api/data/leagues', base_url=ORIGIN).json['value'][0]['participants'][-1]['gender'], 'male')
         participants[-1]['removed'] = True
         self.assertEqual(self.put(owner, 'leagues', current['value'], current['revision']).status_code, 200)
-        self.assertEqual(self.post(member, update, {'gender':'female'}, guest).status_code, 404)
+        self.assertEqual(self.post(member, update, {'gender':'female', 'avatarId':'female-brown'}, guest).status_code, 404)
 
     def test_legacy_avatar_choices_are_preserved_and_gender_is_validated(self):
         owner = self.login()
@@ -258,12 +258,12 @@ class AccountTest(unittest.TestCase):
         guest = app.test_client()
         member = self.login('member', guest)
         self.put(owner, 'leagues', LEAGUES)
-        self.post(owner, '/api/leagues/l/participants', {'userId':member['user']['id'], 'gender':'male'})
+        self.post(owner, '/api/leagues/l/participants', {'userId':member['user']['id'], 'gender':'male', 'avatarId':'male-brown'})
         saved = self.client.get('/api/data/leagues', base_url=ORIGIN).json
         saved['value'][0]['games'] = []
         saved['value'][0]['endDate'] = '2000-01-01'
         self.assertEqual(self.put(owner, 'leagues', saved['value'], saved['revision']).status_code, 200)
-        self.assertEqual(self.post(member, '/api/leagues/shared:1:l/participant/gender', {'gender':'female'}, guest).status_code, 400)
+        self.assertEqual(self.post(member, '/api/leagues/shared:1:l/participant/gender', {'gender':'female', 'avatarId':'female-brown'}, guest).status_code, 400)
 
     def test_create_league_automatically_adds_authenticated_creator(self):
         owner = self.login()
@@ -285,9 +285,9 @@ class AccountTest(unittest.TestCase):
             self.assertEqual(membership['participant_id'], creator['id'])
             self.assertEqual(membership['owner_id'], owner['user']['id'])
         # The creator can customize themselves, and adding their account again is idempotent.
-        self.assertEqual(self.post(owner, '/api/leagues/'+league_id+'/participant/gender', {'gender':'female'}).status_code, 200)
+        self.assertEqual(self.post(owner, '/api/leagues/'+league_id+'/participant/gender', {'gender':'female', 'avatarId':'female-brown'}).status_code, 200)
         self.assertEqual(self.post(owner, '/api/leagues/'+league_id+'/participants',
-                                   {'userId':owner['user']['id'], 'gender':'female'}).status_code, 200)
+                                   {'userId':owner['user']['id'], 'gender':'female', 'avatarId':'female-brown'}).status_code, 200)
         again = self.client.get('/api/data/leagues', base_url=ORIGIN).json
         self.assertEqual(len(again['value']), 1)
         self.assertEqual(len(again['value'][0]['participants']), 1)
@@ -318,7 +318,7 @@ class AccountTest(unittest.TestCase):
         guest = app.test_client()
         member = self.login('snack-member', guest)
         token = self.post(owner, '/api/leagues/l/invites').json['url'].split('#invite=')[1]
-        self.post(member, '/api/invites/'+token+'/accept', {'gender':'male'}, guest)
+        self.post(member, '/api/invites/'+token+'/accept', {'gender':'male', 'avatarId':'male-brown'}, guest)
         saved = self.client.get('/api/data/leagues', base_url=ORIGIN).json
         award = {'id':'snacks-1', 'participantIds':['a','b'], 'createdAt':1798630000000}
         saved['value'][0]['snackAwards'] = [award]
@@ -346,3 +346,44 @@ class AccountTest(unittest.TestCase):
             bad[0]['snackAwards'] = awards
             self.assertEqual(self.put(owner, 'leagues', bad, 1).status_code, 400)
         self.assertEqual(self.client.get('/api/data/leagues', base_url=ORIGIN).json['value'], LEAGUES)
+
+    def test_invited_avatar_choice_and_profile_permissions(self):
+        owner = self.login()
+        self.put(owner, 'leagues', LEAGUES)
+        token = self.post(owner, '/api/leagues/l/invites').json['url'].split('#invite=')[1]
+        guest = app.test_client()
+        member = self.login('avatar-member', guest)
+        accept = '/api/invites/'+token+'/accept'
+        for avatar in (None, 'https://example.com/a.png', '../../secret', [], 'unknown'):
+            self.assertEqual(self.post(member, accept, {'gender':'male','avatarId':avatar}, guest).status_code, 400)
+        self.assertEqual(self.post(member, accept, {'gender':'female','avatarId':'shai-hulud'}, guest).status_code, 200)
+        shared = guest.get('/api/data/leagues', base_url=ORIGIN).json
+        self.assertEqual(shared['value'][0]['participants'][-1]['avatarId'], 'shai-hulud')
+        profile = '/api/leagues/shared:1:l/participant/profile'
+        self.assertEqual(guest.post(profile, base_url=ORIGIN, json={'gender':'male','avatarId':'friend-1'}).status_code, 403)
+        self.assertEqual(self.post(owner, profile, {'gender':'male','avatarId':'friend-1'}).status_code, 404)
+        self.assertEqual(self.post(member, profile, {'gender':'male','avatarId':'../bad'}, guest).status_code, 400)
+        self.assertEqual(self.post(member, profile, {'gender':'male','avatarId':'friend-3','participantId':'a'}, guest).status_code, 200)
+        saved = self.client.get('/api/data/leagues', base_url=ORIGIN).json
+        self.assertNotIn('avatarId', saved['value'][0]['participants'][0])
+        self.assertEqual(saved['value'][0]['participants'][-1]['avatarId'], 'friend-3')
+        self.assertEqual(self.put(member, 'leagues', shared['value'], shared['revision'], guest).status_code, 409)
+
+    def test_added_account_requires_self_profile_confirmation(self):
+        owner = self.login()
+        guest = app.test_client()
+        member = self.login('added-avatar-member', guest)
+        self.put(owner, 'leagues', LEAGUES)
+        self.assertEqual(self.post(owner, '/api/leagues/l/participants',
+                                   {'userId':member['user']['id'],'gender':'male','avatarId':'friend-1'}).status_code, 200)
+        before = guest.get('/api/data/leagues', base_url=ORIGIN).json
+        self.assertTrue(before['value'][0]['participants'][-1]['needsProfileSetup'])
+        self.assertEqual(self.post(member, '/api/leagues/shared:1:l/participant/profile',
+                                   {'gender':'male','avatarId':'friend-5'}, guest).status_code, 200)
+        saved = guest.get('/api/data/leagues', base_url=ORIGIN).json
+        self.assertEqual(saved['value'][0]['participants'][-1]['avatarId'], 'friend-5')
+        self.assertNotIn('needsProfileSetup', saved['value'][0]['participants'][-1])
+        # Collections also reject arbitrary avatar paths, even for the owner.
+        owned = self.client.get('/api/data/leagues', base_url=ORIGIN).json
+        owned['value'][0]['participants'][0]['avatarId'] = '../../bad'
+        self.assertEqual(self.put(owner, 'leagues', owned['value'], owned['revision']).status_code, 400)
