@@ -14,7 +14,7 @@ Open http://localhost:8000. Use `python3 main.py --port 8080` for a different po
 
 ## Leagues
 
-On Overview, choose **Create league**, enter a name and an end date, then save. Leagues survive refresh; signed-in leagues also load on other devices. The end date includes the entire selected day in local time; past leagues display as ended. Click a league card to open its dedicated page and add named participants, choosing a gender (Male or Female) and an avatar from the portrait picker. Avatar choice is independent of gender. The picker includes classic portraits in four hair colors, five friend portraits based on the supplied group photo, and Shai-Hulud. Use **Choose avatar** on a participant card to change it. Existing portrait appearances are preserved until changed. Names must be unique within a league; the same name can join different leagues. Ended leagues remain viewable, but cannot accept new participants. League games currently use manually entered points. BoardGameGeek search is disabled by default; its integration is retained for future use. Final league awards will be added in a subsequent step. Existing room players and games are unchanged.
+On Overview, choose **Create league**, enter a name and an end date, then save. Leagues survive refresh; signed-in leagues also load on other devices. The end date includes the entire selected day in local time; past leagues display as ended. Click a league card to open its dedicated page and add named participants, choosing a gender (Male or Female) and an avatar from the portrait picker. Avatar choices follow the selected gender, with Shai-Hulud available to both. The picker includes classic portraits in four hair colors, five friend portraits based on the supplied group photo, and Shai-Hulud. Click or tap a participant’s current avatar to change it. Existing portrait appearances are preserved until changed. Names must be unique within a league; the same name can join different leagues. Ended leagues remain viewable, but cannot accept new participants. League games currently use manually entered points. BoardGameGeek search is disabled by default; its integration is retained for future use. Final league awards will be added in a subsequent step. Existing room players and games are unchanged.
 
 ## First round
 
@@ -69,7 +69,10 @@ Links can be used by multiple people; deleting the league invalidates its links.
 Members can change their own gender and avatar while the league is active.
 Accounts added by an owner are prompted to confirm their own choices on their next sign-in.
 The creator also receives this setup prompt after creating a league. Missing profiles can
-be completed later using **Choose avatar**. All 14 avatar choices are available for either gender.
+be completed later by clicking or tapping the current avatar. Male participants see the
+classic male portraits and five friend portraits; female participants see the classic
+female portraits. Shai-Hulud is available to both. The picker displays portraits without
+visible names, with descriptive labels for assistive technology.
 Other league management remains with the owner. Members see updates on reload.
 Existing boy/girl avatar choices are preserved as Male/Female.
 

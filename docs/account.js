@@ -126,6 +126,7 @@
         gender.innerHTML = '<option value="" disabled selected>Choose male or female</option><option value="male">Male</option><option value="female">Female</option>';
         const portraits = document.createElement('div');
         portraits.innerHTML = avatarPicker('invite');
+        gender.onchange = () => { portraits.innerHTML = avatarPicker('invite', selectedAvatar('invite'), gender.value); };
         const join = document.createElement('button');
         join.type = 'submit'; join.className = 'button primary'; join.textContent = 'Accept league invitation';
         invitation.append(label, gender, portraits, join);

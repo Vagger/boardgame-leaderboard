@@ -2,7 +2,7 @@
 
 Generated with the built-in image generation tool, using transparent_background=true and three reference images: the user-provided group photo (likeness only), boy-90s.png (style), and girl-90s.png (style). The source group photo is not copied into the website.
 
-Friends 1–5 correspond to the five foreground people, from left to right in the photo. Each asset is an individual transparent PNG, selectable independently of gender. Existing classic portraits are also available in all four hair colors.
+Friends 1–5 correspond to the five foreground people, from left to right in the photo. Each asset is an individual transparent PNG. The friend portraits are shown for male participants; Shai-Hulud is available to both genders. Existing classic portraits are also available in all four hair colors.
 
 ## Shared prompt
 

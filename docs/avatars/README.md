@@ -27,4 +27,4 @@ Edit the supplied girl cartoon portrait into a horizontal sprite sheet with EXAC
 
 ## Selectable custom portraits
 
-See [CUSTOM-AVATARS.md](CUSTOM-AVATARS.md) for the six new asset files, reference roles, and complete generation prompt set. All portraits are selected explicitly in the avatar picker; gender does not restrict the selection.
+See [CUSTOM-AVATARS.md](CUSTOM-AVATARS.md) for the six new asset files, reference roles, and complete generation prompt set. All portraits are selected explicitly in the avatar picker. Classic portraits follow gender; the five friend portraits are in the male group, and Shai-Hulud is available to both. Names are hidden in the visual picker.

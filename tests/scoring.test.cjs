@@ -298,7 +298,7 @@ test('invitation survives signed-in startup and acceptance reloads the dashboard
   run.context.fetch = async (path, options) => {
     if (path === '/api/invites/test-link/accept') {
       assert.equal(JSON.parse(options.body).gender, 'female');
-      assert.equal(JSON.parse(options.body).avatarId, 'friend-3');
+      assert.equal(JSON.parse(options.body).avatarId, 'female-ginger');
       accepted = true;
     }
     const body = path === '/api/session' ? {user:{name:'Member'},csrf:'csrf'}
@@ -311,11 +311,14 @@ test('invitation survives signed-in startup and acceptance reloads the dashboard
   assert.equal(accepted, false);
   assert.equal(invitation.children[0].textContent, 'Gender');
   assert.equal(invitation.children[3].textContent, 'Accept league invitation');
-  assert.match(invitation.children[2].innerHTML, /Shai-Hulud/);
+  assert.match(invitation.children[2].innerHTML, /Choose your gender/);
   await invitation.onsubmit({preventDefault(){}});
   assert.equal(accepted, false);
   chosenGender.value = 'female';
-  run.context.document.querySelectorAll = selector => selector === 'input[name="invite-avatar"]:checked' ? [{value:'friend-3'}] : [];
+  chosenGender.onchange();
+  assert.match(invitation.children[2].innerHTML, /Shai-Hulud/);
+  assert.doesNotMatch(invitation.children[2].innerHTML, /friend-1/);
+  run.context.document.querySelectorAll = selector => selector === 'input[name="invite-avatar"]:checked' ? [{value:'female-ginger'}] : [];
   await invitation.onsubmit({preventDefault(){}});
   assert.equal(accepted, true);
   assert.equal(run(`leagues[0].name`), 'Joined league');
@@ -449,7 +452,7 @@ test('snack dialog lists current participants and prevents a second submit durin
   assert.equal(run(`document.getElementById('submit-snacks').disabled`), false);
 });
 
-test('avatar selection is required and stays independent of gender across saves and reloads', async () => {
+test('avatar selection is required and the shared sandworm persists across gender changes', async () => {
   const run = app();
   run(`createLeague('Avatars','9999-12-31')`);
   assert.match(run(`addParticipant(leagues[0].id,'Alex','male')`), /Choose an avatar/);
@@ -463,7 +466,7 @@ test('avatar selection is required and stays independent of gender across saves 
   assert.equal(reloaded(`leagues[0].participants[0].avatarId`), 'friend-4');
   assert.match(reloaded(`avatar(leagues[0].participants[0])`), /friend-4.png/);
   assert.equal(run(`AVATAR_OPTIONS.length`), 14);
-  assert.equal((run(`avatarPicker('test')`).match(/type="radio"/g) || []).length, 14);
+  assert.equal((run(`avatarPicker('test', null, 'male')`).match(/type="radio"/g) || []).length, 10);
   for (const option of JSON.parse(run(`JSON.stringify(AVATAR_OPTIONS)`))) {
     if (option.file) assert.equal(fs.existsSync('docs/avatars/'+option.file), true);
   }
@@ -487,4 +490,42 @@ test('added account members are prompted to confirm their profile and cannot cus
   run(`accountActions.setProfile = async () => {throw Error('Offline')}`);
   assert.equal(await run(`saveParticipantProfile(leagues[0].id,'me','male','friend-5')`), 'Offline');
   assert.equal(run(`leagues[0].participants[0].avatarId`), 'friend-1');
+});
+
+test('avatar picker hides captions and filters portraits by gender with the sandworm shared', () => {
+  const run = app();
+  const male = run(`avatarPicker('test', 'friend-3', 'male')`);
+  const female = run(`avatarPicker('test', 'friend-3', 'female')`);
+  assert.equal((male.match(/type="radio"/g) || []).length, 10);
+  assert.equal((female.match(/type="radio"/g) || []).length, 5);
+  assert.match(male, /value="friend-3" required checked/);
+  assert.doesNotMatch(male, /value="female-/);
+  assert.doesNotMatch(female, /value="male-|value="friend-|checked/);
+  for (const html of [male, female]) {
+    assert.match(html, /value="shai-hulud"/);
+    assert.match(html, /aria-label=/);
+    assert.doesNotMatch(html, />Friend [1-5]</);
+    assert.doesNotMatch(html, />Shai-Hulud</);
+  }
+  assert.doesNotMatch(run(`avatarPicker('test')`), /type="radio"/);
+});
+
+test('changing gender clears incompatible avatar selection and keeps the shared sandworm', () => {
+  const run = app();
+  run.context.document.querySelectorAll = () => [{value:'friend-2'}];
+  run.elements.get('participant-gender').value = 'female';
+  run.elements.get('participant-gender').listeners.change();
+  assert.doesNotMatch(run.elements.get('participant-avatars').innerHTML, /friend-|checked/);
+  run.context.document.querySelectorAll = () => [{value:'shai-hulud'}];
+  run.elements.get('profile-gender').value = 'female';
+  run.elements.get('profile-gender').listeners.change();
+  assert.match(run.elements.get('profile-avatars').innerHTML, /value="shai-hulud" required checked/);
+});
+
+test('editable current avatars are buttons while other members and ended leagues stay view-only', () => {
+  const run = app();
+  run(`accountActions = {userId:2};`);
+  assert.match(run(`participantAvatar({id:'me',name:'Me',userId:2,avatarId:'friend-1'},{readOnly:true,endDate:'9999-12-31'})`), /<button[^>]+aria-label="Change avatar for Me"/);
+  assert.doesNotMatch(run(`participantAvatar({id:'other',name:'Other',userId:3,avatarId:'friend-1'},{readOnly:true,endDate:'9999-12-31'})`), /<button/);
+  assert.doesNotMatch(run(`participantAvatar({id:'me',name:'Me',userId:2,avatarId:'friend-1'},{endDate:'2000-01-01'})`), /<button/);
 });
