@@ -3,7 +3,7 @@ from datetime import date
 import math
 
 AVATAR_IDS = tuple(f'{gender}-{hair}' for gender in ('male', 'female')
-                   for hair in ('brown', 'blond', 'ginger', 'black')) + tuple(f'friend-{i}' for i in range(1, 7)) + ('shai-hulud',)
+                   for hair in ('brown', 'blond', 'ginger', 'black')) + tuple(f'friend-{i}' for i in range(1, 7)) + ('suzie', 'levon', 'norayr', 'nane', 'shai-hulud')
 PARTICIPANT_COLORS = ('#f3c3c3', '#cfe9e3', '#d4e5f6', '#f8e4bc', '#f6d7df', '#dcd8f5',
                       '#dde0e4', '#b7bdc7', '#f5d0ad', '#efd8c9', '#c9e5e5', '#e3ebc9', '#f3d5ed')
 

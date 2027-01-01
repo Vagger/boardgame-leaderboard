@@ -116,6 +116,14 @@
       };
       render();
       if (inviteToken) {
+        let invitedLeague;
+        try { invitedLeague = await api(`/api/invites/${encodeURIComponent(inviteToken)}`); }
+        catch (error) {
+          status.textContent = error.message;
+          storageLabel('● Saved to your account');
+          document.body.classList.remove('account-loading');
+          return;
+        }
         status.textContent = 'You have a league invitation. Join to add yourself and see the league on your dashboard.';
         const invitation = document.createElement('form');
         invitation.className = 'league-invitation';
@@ -127,9 +135,9 @@
         const colors = document.createElement('div');
         colors.innerHTML = colorPicker('invite');
         const portraits = document.createElement('div');
-        portraits.innerHTML = avatarPicker('invite');
-        gender.onchange = () => { portraits.innerHTML = avatarPicker('invite', selectedAvatar('invite'), gender.value, selectedColor('invite')); };
-        colors.onchange = () => { portraits.innerHTML = avatarPicker('invite', selectedAvatar('invite'), gender.value, selectedColor('invite')); };
+        portraits.innerHTML = avatarPicker('invite', null, null, DEFAULT_PARTICIPANT_COLOR, invitedLeague);
+        gender.onchange = () => { portraits.innerHTML = avatarPicker('invite', selectedAvatar('invite'), gender.value, selectedColor('invite'), invitedLeague); };
+        colors.onchange = () => { portraits.innerHTML = avatarPicker('invite', selectedAvatar('invite'), gender.value, selectedColor('invite'), invitedLeague); };
         const join = document.createElement('button');
         join.type = 'submit'; join.className = 'button primary'; join.textContent = 'Accept league invitation';
         invitation.append(label, gender, portraits, colors, join);

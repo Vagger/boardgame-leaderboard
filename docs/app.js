@@ -28,8 +28,12 @@ const DEFAULT_PARTICIPANT_COLOR = '#cfe9e3';
 const HAIR_COLORS = ['brown','blond','ginger','black'];
 const AVATAR_OPTIONS = [
   ...['male','female'].flatMap(gender => HAIR_COLORS.map(hair => ({id:`${gender}-${hair}`, label:`${gender === 'male' ? 'Male' : 'Female'} · ${hair}`, gender, hair}))),
-  ...[1,2,3,4,5].map((i,index) => ({id:`friend-${i}`, label:['Portrait with upswept hair and stubble','Portrait with side-swept hair and a hoodie','Portrait with a full beard and gray sweater','Portrait with wavy hair and stubble','Portrait with a beard and green shirt'][index], gender:'male', file:`friend-${i}.png`})),
+  ...[1,2,3,4,5].map((i,index) => ({id:`friend-${i}`, label:['Portrait with upswept hair and stubble','Vahe','Portrait with a full beard and gray sweater','Portrait with wavy hair and stubble','Portrait with a beard and green shirt'][index], gender:'male', file:i === 2 ? 'vahe.png' : `friend-${i}.png`})),
   {id:'friend-6', label:'Portrait with long wavy dark hair and a black top', gender:'female', file:'friend-6.png'},
+  {id:'suzie', label:'Suzie', gender:'female', file:'suzie.png'},
+  {id:'levon', label:'Levon', gender:'male', file:'levon.png'},
+  {id:'norayr', label:'Norayr', gender:'male', file:'norayr.png'},
+  {id:'nane', label:'Nane', gender:'female', file:'nane.png'},
   {id:'shai-hulud', label:'Shai-Hulud', file:'shai-hulud.png'}
 ];
 const validAvatar = id => AVATAR_OPTIONS.some(a => a.id === id);
@@ -148,9 +152,16 @@ async function setParticipantGender(leagueId, participantId, gender) {
 function canEditParticipantGender(league, participant) {
   return !league.readOnly || !!(accountActions && participant.userId === accountActions.userId);
 }
-function avatarPicker(prefix, selected, gender, color = DEFAULT_PARTICIPANT_COLOR) {
+function avatarPickerLeague(prefix) {
+  if (prefix === 'profile') return leagues.find(l => l.id === profileTarget?.leagueId);
+  if (prefix === 'participant') return activeLeague();
+  return null;
+}
+function avatarPicker(prefix, selected, gender, color = DEFAULT_PARTICIPANT_COLOR, league = avatarPickerLeague(prefix)) {
   if (!['male','female'].includes(gender)) return '<p class="avatar-picker-hint">Choose your gender to see the available avatars.</p>';
-  const options = AVATAR_OPTIONS.filter(option => !option.gender || option.gender === gender);
+  const wanderers = league?.name?.trim().toLowerCase() === 'wanderers';
+  const suggestions = ['suzie','levon','norayr','nane','friend-2','shai-hulud'];
+  const options = AVATAR_OPTIONS.filter(option => (!option.gender || option.gender === gender) && (!wanderers || suggestions.includes(option.id)));
   return `<fieldset class="avatar-picker"><legend>Choose your avatar</legend><div class="avatar-options">${options.map(option => `<label class="avatar-option"><input type="radio" name="${prefix}-avatar" value="${option.id}" required ${option.id === selected ? 'checked' : ''} aria-label="${escapeHTML(option.label)}"><span class="avatar-option-content" aria-hidden="true">${avatar({id:'preview',name:option.label,avatarId:option.id,color})}</span></label>`).join('')}</div></fieldset>`;
 }
 function colorPicker(prefix, selected = DEFAULT_PARTICIPANT_COLOR) {

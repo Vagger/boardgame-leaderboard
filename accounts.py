@@ -286,6 +286,17 @@ def create_invite(league_id):
     return jsonify(url=current_app.config['APP_ORIGIN'].rstrip('/') + '/#invite=' + token)
 
 
+@bp.get('/api/invites/<token>')
+def preview_invite(token):
+    session(required=True)
+    invite = db().execute('SELECT * FROM league_invites WHERE token_hash=? AND expires_at>?',
+                          (database.digest(token), int(time.time()))).fetchone()
+    if not invite:
+        abort(404, 'This invitation is invalid or has expired. Ask the owner for a new link.')
+    _, league = owned_league(invite['owner_id'], invite['league_id'])
+    return jsonify(name=league['name'])
+
+
 @bp.post('/api/invites/<token>/accept')
 def accept_invite(token):
     row = session(required=True)

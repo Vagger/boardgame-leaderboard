@@ -346,11 +346,12 @@ test('invitation survives signed-in startup and acceptance reloads the dashboard
   run.context.fetch = async (path, options) => {
     if (path === '/api/invites/test-link/accept') {
       assert.equal(JSON.parse(options.body).gender, 'female');
-      assert.equal(JSON.parse(options.body).avatarId, 'female-ginger');
+      assert.equal(JSON.parse(options.body).avatarId, 'nane');
       assert.equal(JSON.parse(options.body).color, '#dcd8f5');
       accepted = true;
     }
     const body = path === '/api/session' ? {user:{name:'Member'},csrf:'csrf'}
+      : path === '/api/invites/test-link' ? {name:'Wanderers'}
       : path === '/api/data/room' ? {revision:0,value:{players:[],games:[]}}
       : path === '/api/data/leagues' ? {revision:accepted ? 1 : 0,value:accepted ? [{id:'shared:1:l',name:'Joined league',endDate:'9999-12-31',participants:[],games:[],readOnly:true}] : []}
       : {ok:true};
@@ -368,7 +369,10 @@ test('invitation survives signed-in startup and acceptance reloads the dashboard
   chosenGender.onchange();
   assert.match(invitation.children[2].innerHTML, /Shai-Hulud/);
   assert.doesNotMatch(invitation.children[2].innerHTML, /friend-1/);
-  run.context.document.querySelectorAll = selector => selector === 'input[name="invite-avatar"]:checked' ? [{value:'female-ginger'}] : selector === 'input[name="invite-color"]:checked' ? [{value:'#dcd8f5'}] : [];
+  assert.doesNotMatch(invitation.children[2].innerHTML, /value="female-|value="friend-6"/);
+  assert.match(invitation.children[2].innerHTML, /value="suzie"/);
+  assert.match(invitation.children[2].innerHTML, /value="nane"/);
+  run.context.document.querySelectorAll = selector => selector === 'input[name="invite-avatar"]:checked' ? [{value:'nane'}] : selector === 'input[name="invite-color"]:checked' ? [{value:'#dcd8f5'}] : [];
   invitation.children[3].onchange();
   assert.match(invitation.children[2].innerHTML, /--participant-color:#8b5cf6/);
   await invitation.onsubmit({preventDefault(){}});
@@ -517,8 +521,14 @@ test('avatar selection is required and the shared sandworm persists across gende
   const reloaded = app({'tabletalk.leagues.v1':run(`localStorage.getItem(LEAGUES_KEY)`)});
   assert.equal(reloaded(`leagues[0].participants[0].avatarId`), 'friend-4');
   assert.match(reloaded(`avatar(leagues[0].participants[0])`), /friend-4.png/);
-  assert.equal(run(`AVATAR_OPTIONS.length`), 15);
-  assert.equal((run(`avatarPicker('test', null, 'male')`).match(/type="radio"/g) || []).length, 10);
+  assert.equal(run(`AVATAR_OPTIONS.length`), 19);
+  assert.equal((run(`avatarPicker('test', null, 'male')`).match(/type="radio"/g) || []).length, 12);
+  for (const [name, gender] of [['suzie','female'], ['levon','male'], ['norayr','male'], ['nane','female']]) {
+    assert.equal(await run(`saveParticipantProfile(leagues[0].id,leagues[0].participants[0].id,'${gender}','${name}')`), '');
+    const saved = app({'tabletalk.leagues.v1':run(`localStorage.getItem(LEAGUES_KEY)`)});
+    assert.equal(saved(`leagues[0].participants[0].avatarId`), name);
+    assert.match(saved(`avatar(leagues[0].participants[0])`), new RegExp(`avatars/${name}.png`));
+  }
   for (const option of JSON.parse(run(`JSON.stringify(AVATAR_OPTIONS)`))) {
     if (option.file) assert.equal(fs.existsSync('docs/avatars/'+option.file), true);
   }
@@ -548,8 +558,16 @@ test('avatar picker hides captions and filters portraits by gender with the sand
   const run = app();
   const male = run(`avatarPicker('test', 'friend-3', 'male')`);
   const female = run(`avatarPicker('test', 'friend-3', 'female')`);
-  assert.equal((male.match(/type="radio"/g) || []).length, 10);
-  assert.equal((female.match(/type="radio"/g) || []).length, 6);
+  assert.equal((male.match(/type="radio"/g) || []).length, 12);
+  assert.equal((female.match(/type="radio"/g) || []).length, 8);
+  assert.match(male, /value="norayr" required\s+aria-label="Norayr"/);
+  assert.match(female, /value="nane" required\s+aria-label="Nane"/);
+  assert.doesNotMatch(male, /value="nane"/);
+  assert.doesNotMatch(female, /value="norayr"/);
+  assert.match(male, /value="levon" required\s+aria-label="Levon"/);
+  assert.match(female, /value="suzie" required\s+aria-label="Suzie"/);
+  assert.doesNotMatch(male, /value="suzie"/);
+  assert.doesNotMatch(female, /value="levon"/);
   assert.match(male, /value="friend-3" required checked/);
   assert.doesNotMatch(male, /value="female-|value="friend-6"/);
   assert.match(female, /value="friend-6"/);
@@ -631,4 +649,21 @@ test('color previews update without clearing the selected avatar', () => {
   assert.match(html, /value="friend-6" required checked/);
   assert.match(html, /--participant-color:#f472b6/);
   assert.doesNotMatch(html, /value="friend-[1-5]"/);
+});
+
+
+test('Wanderers suggestions follow the league in participant and shared profile dialogs', () => {
+  const run = app();
+  run(`leagues = [{id:'w',name:'  WANDERERS  ',endDate:'9999-12-31',participants:[],games:[]},
+    {id:'other',name:'Other',endDate:'9999-12-31',participants:[],games:[]}]; activeLeagueId = 'w';`);
+  const ids = html => [...html.matchAll(/name="[^" ]+-avatar" value="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(ids(run(`avatarPicker('participant', null, 'male')`)), ['friend-2','levon','norayr','shai-hulud']);
+  assert.deepEqual(ids(run(`avatarPicker('participant', null, 'female')`)), ['suzie','nane','shai-hulud']);
+  run(`profileTarget = {leagueId:'w'}; activeLeagueId = 'other';`);
+  assert.deepEqual(ids(run(`avatarPicker('profile', 'nane', 'female')`)), ['suzie','nane','shai-hulud']);
+  assert.equal(ids(run(`avatarPicker('participant', null, 'male')`)).length, 12);
+  assert.match(run(`avatar({avatarId:'friend-2',name:'Vahe'})`), /avatars\/vahe.png/);
+  assert.match(run(`avatarPicker('profile', null, 'male')`), /aria-label="Vahe"/);
+  run(`leagues[0].readOnly = true; leagues[0].id = 'shared:1:w'; profileTarget.leagueId = 'shared:1:w';`);
+  assert.deepEqual(ids(run(`avatarPicker('profile', null, 'male')`)), ['friend-2','levon','norayr','shai-hulud']);
 });

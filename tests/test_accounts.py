@@ -151,8 +151,14 @@ class AccountTest(unittest.TestCase):
         token = created.json['url'].split('#invite=')[1]
         path = '/api/invites/' + token + '/accept'
         guest = app.test_client()
+        self.assertEqual(guest.get('/api/invites/' + token, base_url=ORIGIN).status_code, 401)
         self.assertEqual(guest.post(path, base_url=ORIGIN).status_code, 401)
         member = self.login('member', guest)
+        preview = guest.get('/api/invites/' + token, base_url=ORIGIN)
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview.json, {'name': 'Friday'})
+        self.assertEqual(guest.get('/api/data/leagues', base_url=ORIGIN).json['value'], [])
+        self.assertEqual(guest.get('/api/invites/invalid', base_url=ORIGIN).status_code, 404)
         self.assertEqual(guest.post(path, base_url=ORIGIN).status_code, 403)
         self.assertEqual(self.post(member, path, {'gender':'female', 'avatarId':'female-brown'}, client=guest).status_code, 200)
         self.assertEqual(self.post(member, path, {'gender':'female', 'avatarId':'female-brown'}, client=guest).status_code, 200)
@@ -199,6 +205,7 @@ class AccountTest(unittest.TestCase):
         token = self.post(owner, '/api/leagues/l/invites').json['url'].split('#invite=')[1]
         with database.connect(self.path) as db:
             db.execute('UPDATE league_invites SET expires_at=0')
+        self.assertEqual(other.get('/api/invites/' + token, base_url=ORIGIN).status_code, 404)
         self.assertEqual(self.post(member, '/api/invites/'+token+'/accept', {'gender':'male', 'avatarId':'male-brown'}, client=other).status_code, 404)
         saved = self.client.get('/api/data/leagues', base_url=ORIGIN).json
         forged = copy.deepcopy(saved['value'])
